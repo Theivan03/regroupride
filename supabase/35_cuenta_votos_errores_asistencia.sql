@@ -211,3 +211,17 @@ begin
               and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%')
   loop execute format('alter function %s set search_path = public', r.f); end loop;
 end $$;
+
+-- ---------- 9) Rodando en grupo: la foto de cada uno en el mapa y, si la persona lo activa, su teléfono para el resto del grupo ----------
+alter table public.profile_private add column if not exists phone_group boolean not null default false;
+do $$
+declare d text; a text; b text;
+begin
+  d := pg_get_functiondef('public.ride_sync(uuid,double precision,double precision,real,real,boolean,boolean)'::regprocedure);
+  a := '''seen_by'', p.alert_seen_by)';
+  if position(a in d) > 0 then d := replace(d, a, '''seen_by'', p.alert_seen_by, ''avatar'', pr.avatar_url)'); end if;
+  a := 'case when (p.user_id = s.owner_id or p.is_admin) and (adm or me.alert is not null) and coalesce(pp.ride_phone, '''') <> ''''';
+  b := 'case when p.user_id <> auth.uid() and (adm or ((p.user_id = s.owner_id or p.is_admin) and me.alert is not null) or coalesce(pp.phone_group, false)) and coalesce(pp.ride_phone, '''') <> ''''';
+  if position(a in d) > 0 then d := replace(d, a, b); end if;
+  execute d;
+end $$;

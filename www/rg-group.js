@@ -225,7 +225,12 @@
   }
   function stopWatch() {
     var f = A.lastFix && A.lastFix(), now = Date.now(), uid = me();
-    if (!G.s || !uid || !f || now - f.ts > 20000) { SW.buf = []; stopAskClose(); return; }
+    // Solo con la ruta en marcha: antes de salir (o sin grabar) estar parado es lo normal y no se pregunta nada.
+    if (!G.s || !uid || !f || now - f.ts > 20000 || !A.isRec()) {
+      SW.buf = []; SW.movedAt = 0; SW.okStop = false; stopAskClose();
+      if (G.s && uid && G.s.myAlert === 'parada' && !A.isRec()) sendAlert(null);
+      return;
+    }
     SW.buf.push([now, f.lat, f.lon]); while (SW.buf.length && now - SW.buf[0][0] > 90000) SW.buf.shift();
     var d15 = null, d75 = null;      // lo que me he movido en los últimos 15 y 75 segundos
     for (var i = 0; i < SW.buf.length; i++) { var b = SW.buf[i], age = now - b[0], dd = L.dist(b[1], b[2], f.lat, f.lon); if (d75 == null && age >= 70000) d75 = dd; if (age >= 12000 && age <= 20000) d15 = dd; }
@@ -234,12 +239,13 @@
       if (G.s.myAlert === 'parada') sendAlert(null);      // vuelvo a rodar: el aviso de parada se retira solo
       return;
     }
-    if (SW.ask || SW.okStop || G.s.myAlert || d75 == null || d75 > 30) return;      // parado menos de 70 s, ya preguntado o con otro aviso
-    if (!SW.movedAt || now - SW.movedAt > 15 * 60000) return;                        // solo si venía rodando
     var mine = row(uid), others = G.rows.filter(function (r) { return r.user_id !== uid && r.lat != null; });
+    // Con un compañero al lado (a menos de 200 m y con posición reciente) no hay nada que avisar: ya está acompañado.
+    var near = others.filter(function (r) { return now + G.skew - r.at < 180000 && L.dist(f.lat, f.lon, r.lat, r.lon) < 200; }).length;
+    if (near >= 1) { stopAskClose(); if (G.s.myAlert === 'parada') sendAlert(null); SW.okStop = true; return; }
+    if (SW.ask || SW.okStop || G.s.myAlert || d75 == null || d75 > 30) return;      // parado menos de 70 s, ya preguntado o con otro aviso
+    if (!SW.movedAt || now - SW.movedAt > 15 * 60000) return;                        // solo si venía rodando (con la ruta ya en marcha)
     if (others.length < 2) return;
-    var near = others.filter(function (r) { return L.dist(f.lat, f.lon, r.lat, r.lon) < 200; }).length;
-    if (near >= 2 || near >= others.length / 2) { SW.okStop = true; return; }          // parada de grupo
     if (mine && mine.along != null) {
       var ahead = others.filter(function (r) { return r.along != null && r.along > mine.along + 300; }).length;
       if (ahead < 2) { SW.okStop = true; return; }                                      // voy entre los primeros: puede ser una parada para esperar
@@ -446,11 +452,29 @@
     list.forEach(function (r) {
       if (r.me) return; seen[r.user_id] = 1;
       var mk = G.markers[r.user_id];
-      if (!mk) { var el = document.createElement('div'); el.className = 'rider-marker'; el.addEventListener('click', function (e) { e.stopPropagation(); open(); }); mk = G.markers[r.user_id] = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([r.lon, r.lat]).addTo(m); }
+      if (!mk) { var el = document.createElement('div'); el.className = 'rider-marker'; el.addEventListener('click', function (e) { e.stopPropagation(); person(r.user_id); }); mk = G.markers[r.user_id] = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([r.lon, r.lat]).addTo(m); }
       mk.setLngLat([r.lon, r.lat]);
-      var e2 = mk.getElement(), al = alertOf(r.user_id); var rw = row(r.user_id); e2.classList.toggle('admin', !!(rw && (rw.admin || rw.owner))); e2.classList.toggle('alert', !!al); e2.classList.toggle('stale', r.stale); e2.classList.toggle('off', !r.stale && r.off); e2.classList.toggle('behind', !r.stale && !r.off && r.behind); e2.textContent = (r.name || '?').charAt(0).toUpperCase(); e2.title = r.name;
+      var e2 = mk.getElement(), al = alertOf(r.user_id); var rw = row(r.user_id); e2.classList.toggle('admin', !!(rw && (rw.admin || rw.owner))); e2.classList.toggle('alert', !!al); e2.classList.toggle('stale', r.stale); e2.classList.toggle('off', !r.stale && r.off); e2.classList.toggle('behind', !r.stale && !r.off && r.behind); var pic = rw && /^https:\/\//.test(rw.avatar || '') ? rw.avatar : '';
+      if (e2.dataset.pic !== pic) { e2.dataset.pic = pic; e2.style.backgroundImage = pic ? 'url("' + pic.replace(/["\\)]/g, '') + '")' : ''; e2.classList.toggle('pic', !!pic); }
+      e2.textContent = pic ? '' : (r.name || '?').charAt(0).toUpperCase(); e2.title = r.name;
     });
     Object.keys(G.markers).forEach(function (id) { if (!seen[id]) { G.markers[id].remove(); delete G.markers[id]; } });
+  }
+  function avaOf(x, cls) { var rw = row(x.user_id), u = rw && rw.avatar; return '<span class="rg-ava' + (cls || '') + '">' + (/^https:\/\//.test(u || '') ? '<img src="' + esc(u) + '" alt="" loading="lazy">' : esc((x.name || '?').charAt(0).toUpperCase())) + '</span>'; }
+  // Tocar a alguien en el mapa: quién es, cómo va y, si se puede, llamarle.
+  function person(id) {
+    var x = G.rank ? G.rank.list.filter(function (q) { return q.user_id === id; })[0] : null, rw = row(id); if (!x || !rw) { open(); return; }
+    var al = alertOf(id), fx = A.lastFix && A.lastFix(), far = fx && x.lat != null ? window.Geo.dist(fx.lat, fx.lon, x.lat, x.lon) : null;
+    var where = far != null && (x.gap == null || G.s.free) ? (far < 150 ? 'Contigo' : 'A ' + km(far) + ' de ti') : x.gap == null ? '' : (Math.abs(x.gap) < 150 ? 'Contigo' : km(x.gap) + (x.gap > 0 ? ' por delante' : ' por detrás'));
+    var st = al ? KIND[al].t : x.stale ? 'Sin señal desde hace ' + Math.round(x.age / 60000) + ' min' : x.off ? 'Fuera de ruta' : x.behind ? 'Se queda atrás' : '';
+    var ph = rw.phone ? tel(rw.phone) : '';
+    G.sheetOpen = false;
+    Cl.sheet('<div class="head"><h1 data-raw>' + esc(x.name) + '</h1><button class="btn small icon" id="grX" type="button" title="Cerrar"><svg><use href="#i-close"/></svg></button></div>' +
+      '<div class="club-person rg-who">' + avaOf(x, al || x.stale || x.off ? ' bad' : x.behind ? ' warn' : '') + '<div><b>' + (rw.admin ? 'Administrador' : 'En el grupo') + '</b><span class="muted">' + [where, st].filter(Boolean).map(esc).join(' · ') + '</span></div></div>' +
+      (ph ? '<a class="btn big primary" href="tel:' + ph + '"><svg><use href="#i-phone"/></svg>Llamar · <span data-raw>' + esc(rw.phone) + '</span></a>'
+          : '<p class="muted rg-small" style="text-align:left">No comparte su teléfono con el grupo. Cada uno lo activa en Yo › Ajustes › Cuenta › «Teléfono para las rutas».</p>') +
+      '<button class="btn" id="grAll" type="button">Ver todo el grupo</button>');
+    $('#grX').addEventListener('click', Cl.closeSheet); $('#grAll').addEventListener('click', function () { open(); });
   }
   function alertOf(id) { var x = G.rows.filter(function (q) { return q.user_id === id; })[0]; return x && KIND[x.alert] ? x.alert : null; }
   function redraw() { Object.keys(G.markers).forEach(function (id) { G.markers[id].remove(); }); G.markers = {}; draw(); }
@@ -479,7 +503,7 @@
         var fx = A.lastFix && A.lastFix(), far = (x.gap == null || G.s.free) && fx && x.lat != null ? window.Geo.dist(fx.lat, fx.lon, x.lat, x.lon) : null;
         var gap = x.me ? 'tú' : (far != null ? (far < 150 ? 'contigo' : 'a ' + km(far) + ' de ti') : (x.gap == null ? '' : (Math.abs(x.gap) < 150 ? 'contigo' : km(x.gap) + (x.gap > 0 ? ' por delante' : ' por detrás'))));
         var rw = row(x.user_id), adm = rw && rw.admin ? ' <span class="mstatus ok"><svg><use href="#i-check"/></svg>admin</span>' : '';
-        return '<div class="club-person"><span class="rg-ava' + (al || x.stale || x.off ? ' bad' : (x.behind ? ' warn' : '')) + (rw && rw.admin ? ' rol-admin' : ' rol-comp') + '">' + esc(x.name.charAt(0).toUpperCase()) + '</span><div><b>' + esc(x.name) + adm + ' ' + tag + '</b><span class="muted">' + gap + '</span></div></div>';
+        return '<div class="club-person">' + avaOf(x, (al || x.stale || x.off ? ' bad' : (x.behind ? ' warn' : '')) + (rw && rw.admin ? ' rol-admin' : ' rol-comp')) + '<div><b>' + esc(x.name) + adm + ' ' + tag + '</b><span class="muted">' + gap + '</span></div></div>';
       }).join('') + (waiting.length ? '<p class="muted">Sin iniciar la ruta: ' + waiting.map(function (x) { return esc(x.name); }).join(', ') + '.</p>' : '') + '</div>' +
       '<p class="muted rg-small" style="text-align:left">' + (amAdmin() ? 'Cuando pulses «Iniciar ruta», se les iniciará también a los demás que tengan la app abierta. ' : 'La ruta se te iniciará sola cuando la inicie un administrador: deja la app abierta en pantalla. ') + 'Tu posición solo se comparte con este grupo mientras tienes la ruta en marcha, y se borra al pararla.</p>' +
       (amAdmin() ? '<button class="btn big primary" id="grGroups" type="button">Organizar por grupos</button>' : '') + (G.groups ? '<button class="btn" id="grSeeGroups" type="button">Ver los grupos de salida</button>' : '') +

@@ -858,13 +858,15 @@
       var priv = r.data || {}, hasPhone = 'ride_phone' in priv;
       sheet('<div class="head"><h1>Teléfono para las rutas</h1><button class="btn small icon" id="rdX" type="button"><svg><use href="#i-close"/></svg></button></div><form class="rg-form" id="rdForm">' +
         '<label>Teléfono<input id="rdPhone" type="tel" inputmode="tel" required minlength="9" maxlength="20" pattern="[0-9+ ]{9,20}" autocomplete="tel" value="' + esc(priv.ride_phone || '') + '" placeholder="600 000 000"' + (hasPhone ? '' : ' disabled') + '></label>' +
-        '<p class="muted rg-small" style="text-align:left">Lo ven los administradores de tus rutas y quien pida ayuda, para poder llamarte. Nadie más.</p>' +
+        '<p class="muted rg-small" style="text-align:left">Lo ven los administradores de tus rutas y quien pida ayuda, para poder llamarte. Nadie más, salvo que actives lo de abajo.</p>' +
+        '<label class="as-row as-switch-row" style="padding:8px 0"><span><b>Que lo vea mi grupo</b><small>Mientras rodamos juntos, quien me toque en el mapa puede llamarme</small></span><span class="switch"><input type="checkbox" id="rdGroup"' + (priv.phone_group ? ' checked' : '') + (hasPhone ? '' : ' disabled') + '><span></span></span></label>' +
         '<button class="btn big primary" type="submit"' + (hasPhone ? '' : ' disabled') + '>Guardar</button></form>');
       $('#rdX').addEventListener('click', closeSheet);
       $('#rdForm').addEventListener('submit', function (ev) {
         ev.preventDefault(); var ph = $('#rdPhone').value.trim(); if (!hasPhone) return;
         busy(ev.target.querySelector('button[type=submit]'), function () {
-          return sb.from('profile_private').update({ ride_phone: ph }).eq('id', user.id).then(function (b) { if (b.error) throw b.error; ridePhone = ph; renderAccount(); closeSheet(); A.toast('Teléfono guardado.', 'ok'); });
+          var up = { ride_phone: ph }; if ('phone_group' in priv) up.phone_group = $('#rdGroup').checked;
+          return sb.from('profile_private').update(up).eq('id', user.id).then(function (b) { if (b.error) throw b.error; ridePhone = ph; renderAccount(); closeSheet(); A.toast('Teléfono guardado.', 'ok'); });
         });
       });
     });
