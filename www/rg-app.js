@@ -512,7 +512,11 @@
     return gpxAsPlan({ name: name || 'Ruta grabada', title: 'Ruta para seguir', coords: coords, wps: [[a[1], a[0], 'Salida'], [b[1], b[0], 'Llegada']], pois: [] });
   }
 
-  window.RGNav = { refuelling: function () { return !!nav.detour || (nav.fuelAt && Date.now() - nav.fuelAt < 10 * 60000); }, detour: detour, preStart: preStart, gpxRoute: gpxRoute, togglePublic: togglePublic, explore: explore, renderPublic: renderPublic, trackAsPlan: trackAsPlan, gpxPicked: gpxPicked, onFix: onFix, sync: sync, redraw: function () { drawRejoin(); stopKey = ''; drawStops(); if (window.RGGroup) RGGroup.redraw(); }, state: nav, openMaps: openMaps, exportGpx: exportGpx, resolvePoint: function (t) { return resolvePoint(t); } };
+  window.RGNav = {
+    // La entrada a la ruta que ha elegido el organizador de una salida: 'start' (al punto de salida) o 'near' (al punto más cercano).
+    entry: function () { return nav.pre; },
+    setEntry: function (v) { if (v !== 'start' && v !== 'near') return; if (nav.active && nav.tr && nav.tr.state.started) return; nav.pre = v; nav.asked = false; if (v === 'near' && nav.toStart && nav.active) { var p = plan(); if (p) { nav.toStart = false; nav.tr = L.Tracker(p.coords, L.navSteps(p)); nav.rejoin = null; nav.rejoinAt = 0; drawRejoin(); } } },
+    refuelling: function () { return !!nav.detour || (nav.fuelAt && Date.now() - nav.fuelAt < 10 * 60000); }, detour: detour, preStart: preStart, gpxRoute: gpxRoute, togglePublic: togglePublic, explore: explore, renderPublic: renderPublic, trackAsPlan: trackAsPlan, gpxPicked: gpxPicked, onFix: onFix, sync: sync, redraw: function () { drawRejoin(); stopKey = ''; drawStops(); if (window.RGGroup) RGGroup.redraw(); }, state: nav, openMaps: openMaps, exportGpx: exportGpx, resolvePoint: function (t) { return resolvePoint(t); } };
 
   /* ================= importar enlace de Google Maps ================= */
   function readClipboard() {

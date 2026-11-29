@@ -43,6 +43,7 @@
       G.rows.forEach(function (x) { if (x.lat == null && x.alert && x.alert_lat != null) { x.lat = x.alert_lat; x.lon = x.alert_lon; } });
       G.rank = L.rankGroup(G.rows, me(), Date.now() + G.skew);
       draw(); badge(); if (G.sheetOpen) renderSheet();
+      if (G.s.autoEntry && d.entry && window.RGNav && RGNav.setEntry) { G.s.autoEntry = false; RGNav.setEntry(d.entry); save(); }   // el organizador ya ha elegido por dónde se entra
       alerts(); checkStart(d.started || 0, d.now || Date.now(), riding); groupsCheck();
     }, function () { G.busy = false; });
   }
@@ -388,13 +389,24 @@
     var rt = d.route, job = Promise.resolve();
     if (rt && rt.coords && rt.coords.length > 1) job = A.usePlan({ id: parseInt(d.id.replace(/-/g, '').slice(0, 12), 16), name: rt.name || d.name, wps: rt.wps || [], pois: rt.pois || [], coords: rt.coords, dist: rt.dist || 0, dur: rt.dur || 0, routed: true, steps: rt.steps || [], created: Date.now(), groupId: d.id });
     return job.then(function () {
-      G.busy = false; var c = call(), go = function () { if (A.isRec()) return; if (opts.late) G.autoStart = Date.now(); A.startRide(); };   // late: me sumo a una ya iniciada; no la «inicio» otra vez para los demás
+      G.busy = false;
+      var c = call(), N = window.RGNav, go = function () {
+        if (A.isRec()) return;
+        if (opts.late) G.autoStart = Date.now();      // late: me sumo a una ya iniciada; no la «inicio» otra vez para los demás
+        // El organizador de una salida deja dicho por dónde se entra a la ruta: es lo que se les pone a los que ya ha marcado como llegados.
+        else if (G.s && G.s.eventId && !G.s.free && sb && N && N.entry) sb.rpc('ride_entry', { p_id: G.s.id, p_entry: N.entry() || 'start' }).then(noop, noop);
+        A.startRide();
+      };
       if (opts.start) toMap();
-      if (opts.start && !A.isRec()) { if (!(window.RGNav && RGNav.preStart && RGNav.preStart(go))) go(); }   // lejos de la salida: primero, por dónde entrar
+      if (opts.start && opts.auto && !A.isRec()) {            // marcado como llegado: sin pregunta, con lo que eligió el organizador
+        if (opts.entry && N && N.setEntry) N.setEntry(opts.entry); else if (G.s) { G.s.autoEntry = true; save(); }   // si aún no lo ha elegido, se aplica en cuanto llegue
+        go();
+      } else if (opts.start && !A.isRec()) { if (!(N && N.preStart && N.preStart(go))) go(); }   // lejos de la salida: primero, por dónde entrar
       return c;
     });
   }
   // «¿Vienes a la ruta?»: rutas de evento que un administrador ha iniciado y a las que estoy apuntado.
+  function autoDone() { try { return JSON.parse(localStorage.getItem('rg.calls.auto') || '{}'); } catch (e) { return {}; } }
   function declined() { try { return JSON.parse(localStorage.getItem('rg.calls.no') || '{}'); } catch (e) { return {}; } }
   function checkCalls(force) {
     if (!sb || !me() || G.s || G.pop || G.callsOff || document.visibilityState !== 'visible') return Promise.resolve([]);
@@ -403,7 +415,16 @@
     return sb.rpc('ride_calls').then(function (r) {
       if (r.error) { if (/could not find|schema cache/i.test(r.error.message || '')) G.callsOff = true; return []; }
       var no = declined(), list = (r.data || []).filter(function (c) { return force || !no[c.id]; });
-      if (list.length && !G.s && !G.pop) askCall(list[0]);
+      // A quien el organizador ya ha marcado como llegado se le inicia directamente (una vez por salida); a los demás apuntados, la pregunta de siempre.
+      var done = autoDone(), auto = list.filter(function (c) { return c.checked_in && !done[c.id] && !no[c.id]; })[0];
+      if (auto && !G.s && !G.pop) {
+        done[auto.id] = Date.now(); Object.keys(done).forEach(function (k) { if (Date.now() - done[k] > 36 * 3600e3) delete done[k]; }); try { localStorage.setItem('rg.calls.auto', JSON.stringify(done)); } catch (e) {}
+        sb.rpc('ride_join_event', { p_id: auto.id }).then(function (q) {
+          if (q.error) throw q.error;
+          A.toast(auto.by + ' ha iniciado la ruta.', 'ok'); speak('Empieza la ruta.');
+          return enter(q.data, { start: true, late: true, auto: true, entry: auto.entry || null });
+        }).catch(function () { if (!G.s && !G.pop) askCall(auto); });
+      } else if (list.length && !G.s && !G.pop) askCall(list[0]);
       return r.data || [];
     }, function () { return []; });
   }

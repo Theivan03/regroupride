@@ -225,3 +225,34 @@ begin
   if position(a in d) > 0 then d := replace(d, a, b); end if;
   execute d;
 end $$;
+
+-- ---------- 10) Salida de una comunidad: a los ya marcados como llegados, la ruta se les inicia directamente con la entrada que elige el organizador ----------
+alter table public.ride_sessions add column if not exists entry text check (entry in ('start', 'near'));
+create or replace function public.ride_entry(p_id uuid, p_entry text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_entry not in ('start', 'near') then raise exception 'Entrada no válida'; end if;
+  if not exists (select 1 from public.ride_sessions s where s.id = p_id and s.ended_at is null
+                   and (s.owner_id = auth.uid() or exists (select 1 from public.ride_positions p where p.session_id = s.id and p.user_id = auth.uid() and p.is_admin)))
+    then raise exception 'Solo un administrador puede elegirlo'; end if;
+  update public.ride_sessions set entry = p_entry where id = p_id;
+end $$;
+revoke all on function public.ride_entry(uuid, text) from public, anon;
+grant execute on function public.ride_entry(uuid, text) to authenticated;
+create or replace function public.ride_calls() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'event_id', s.event_id, 'by', coalesce(nullif(pr.name, ''), 'El organizador'),
+           'at', (extract(epoch from s.created_at) * 1000)::bigint, 'entry', s.entry,
+           'checked_in', exists (select 1 from public.event_attendees a where a.event_id = e.id and a.user_id = auth.uid() and a.status = 'going' and a.checked_in_at is not null))), '[]'::jsonb)
+  from public.ride_sessions s join public.events e on e.id = s.event_id left join public.profiles pr on pr.id = s.owner_id
+  where auth.uid() is not null and s.ended_at is null and s.created_at > now() - interval '12 hours'
+    and not exists (select 1 from public.ride_positions p where p.session_id = s.id and p.user_id = auth.uid())
+    and (exists (select 1 from public.event_attendees a where a.event_id = e.id and a.user_id = auth.uid() and a.status in ('going', 'offered')));
+$$;
+do $$
+declare d text; a text;
+begin
+  d := pg_get_functiondef('public.ride_sync(uuid,double precision,double precision,real,real,boolean,boolean)'::regprocedure);
+  a := '''event_id'', s.event_id,';
+  if position('''entry'', s.entry' in d) = 0 and position(a in d) > 0 then d := replace(d, a, a || ' ''entry'', s.entry,'); execute d; end if;
+end $$;
