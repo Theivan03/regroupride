@@ -111,12 +111,10 @@
   function checkStart(at, now, live) {
     if (!G.s) return;
     // También vale para quien creó el grupo, si la inicia otro administrador (para él solo cuenta la hora de salida del servidor).
-    var own = G.rows.filter(function (x) { return x.owner; })[0], riding = !!(!G.s.owner && own && live[own.user_id] && now - own.at < 90000), go = false;
-    if (at > (G.s.seen || 0)) { G.s.seen = at; if (now - at < 10 * 60000 || riding) { go = true; G.s.ownRiding = true; } }
-    else if (riding && !G.s.ownRiding) { go = true; G.s.ownRiding = true; }
-    else if (!riding && G.s.ownRiding && now - (G.s.seen || 0) > 120000) G.s.ownRiding = false;
+    var own = G.rows.filter(function (x) { return x.owner; })[0], riding = !!(!G.s.owner && own && live[own.user_id] && now - own.at < 90000);
+    var go = L.startCheck(G.s, at, now, riding, A.isRec());   // la decisión, con sus pruebas, está en RGLib.startCheck
     save();
-    if (!go || A.isRec()) return;
+    if (!go) return;
     toMap();
     A.toast((own && own.name ? own.name : 'El organizador') + ' ha iniciado la ruta.', 'ok'); speak('Empieza la ruta.');
     G.autoStart = Date.now(); A.startRide();
@@ -209,8 +207,9 @@
   /* ---------- parada inesperada: si alguien del grupo se queda parado y no contesta, se avisa a los administradores ----------
      Se mira en el móvil de quien se para. No cuenta si va entre los primeros (pueden estar esperando al resto) ni si se ha
      parado con más gente (repostaje, reagrupar). Antes de avisar se le pregunta: si toca «Estoy bien», no pasa nada. */
-  var SW = { buf: [], movedAt: 0, okStop: false, ask: null };
-  function stopAskClose() { if (SW.ask) { clearInterval(SW.ask.t); SW.ask.el.remove(); SW.ask = null; } }
+  var SW = { buf: null, movedAt: 0, okStop: false, asking: false, head: null, ask: null };
+  G.sw = SW;      // a la vista para las pruebas
+  function stopAskClose() { SW.asking = false; if (SW.ask) { clearInterval(SW.ask.t); SW.ask.el.remove(); SW.ask = null; } }
   function stopAsk() {
     if (SW.ask) return;
     var el = document.createElement('div'); el.className = 'rg-stopask';
@@ -223,37 +222,16 @@
     speak('Te has parado. Si estás bien, toca la pantalla.');
     try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (e) {}
   }
+  // La decisión está en RGLib.stopCheck (con sus pruebas en tools/test-grupo.js); aquí solo se le dan los datos y se hace lo que diga.
   function stopWatch() {
     var f = A.lastFix && A.lastFix(), now = Date.now(), uid = me();
-    // Solo con la ruta en marcha: antes de salir (o sin grabar) estar parado es lo normal y no se pregunta nada.
-    if (!G.s || !uid || !f || now - f.ts > 20000 || !A.isRec()) {
-      SW.buf = []; SW.movedAt = 0; SW.okStop = false; stopAskClose();
-      if (G.s && uid && G.s.myAlert === 'parada' && !A.isRec()) sendAlert(null);
-      return;
-    }
-    SW.buf.push([now, f.lat, f.lon]); while (SW.buf.length && now - SW.buf[0][0] > 90000) SW.buf.shift();
-    var d15 = null, d75 = null;      // lo que me he movido en los últimos 15 y 75 segundos
-    for (var i = 0; i < SW.buf.length; i++) { var b = SW.buf[i], age = now - b[0], dd = L.dist(b[1], b[2], f.lat, f.lon); if (d75 == null && age >= 70000) d75 = dd; if (age >= 12000 && age <= 20000) d15 = dd; }
-    if (d15 != null && d15 > 60) {      // en marcha (más de unos 15 km/h)
-      SW.movedAt = now; SW.okStop = false; stopAskClose();
-      if (G.s.myAlert === 'parada') sendAlert(null);      // vuelvo a rodar: el aviso de parada se retira solo
-      return;
-    }
-    var mine = row(uid), others = G.rows.filter(function (r) { return r.user_id !== uid && r.lat != null; });
-    // Con un compañero al lado (a menos de 200 m y con posición reciente) no hay nada que avisar: ya está acompañado.
-    var near = others.filter(function (r) { return now + G.skew - r.at < 180000 && L.dist(f.lat, f.lon, r.lat, r.lon) < 200; }).length;
-    if (near >= 1) { stopAskClose(); if (G.s.myAlert === 'parada') sendAlert(null); SW.okStop = true; return; }
-    if (SW.ask || SW.okStop || G.s.myAlert || d75 == null || d75 > 30) return;      // parado menos de 70 s, ya preguntado o con otro aviso
-    if (!SW.movedAt || now - SW.movedAt > 15 * 60000) return;                        // solo si venía rodando (con la ruta ya en marcha)
-    if (others.length < 2) return;
-    if (mine && mine.along != null) {
-      var ahead = others.filter(function (r) { return r.along != null && r.along > mine.along + 300; }).length;
-      if (ahead < 2) { SW.okStop = true; return; }                                      // voy entre los primeros: puede ser una parada para esperar
-    } else {                                                                           // sin ruta marcada: solo si el grupo ya está lejos
-      var far = others.filter(function (r) { return L.dist(f.lat, f.lon, r.lat, r.lon) > 600; }).length;
-      if (far < Math.max(2, others.length / 2)) return;
-    }
-    stopAsk();
+    if (!G.s || !uid) { SW.buf = null; stopAskClose(); return; }
+    var mine = row(uid);
+    var act = L.stopCheck(SW, { now: now, rec: A.isRec() && !A.isDemo(), fix: f, myAlert: G.s.myAlert || null, myAlong: mine && mine.along != null ? mine.along : null,
+      excuse: !!(window.RGNav && RGNav.refuelling && RGNav.refuelling()),
+      others: G.rows.filter(function (r) { return r.user_id !== uid; }).map(function (r) { return { lat: r.lat, lon: r.lon, along: r.along, speed: r.speed, at: r.at - G.skew }; }) });
+    if (act === 'ask') stopAsk();
+    else if (act === 'close' || act === 'retract') { stopAskClose(); if (act === 'retract' && G.s.myAlert === 'parada') sendAlert(null); }
   }
   setInterval(stopWatch, 5000);
   function retryAlert() { if (G.s && G.s.alertPending && Date.now() - G.lastTry > 8000) sendAlert(G.s.myAlert, true); }

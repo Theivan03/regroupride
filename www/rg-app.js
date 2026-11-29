@@ -170,7 +170,7 @@
     var d = nav.detour, now = Date.now(); if (!d) return; d.at = fix;
     if (d.tr) { d.last = d.tr.update(fix, now); for (var i = 0; i < d.last.events.length; i++) if (d.last.events[i].type === 'say') say(d.last.events[i].text); }
     if (!d.visited && L.dist(fix.lat, fix.lon, d.x.lat, d.x.lon) < 90) {
-      d.visited = true;
+      d.visited = true; nav.fuelAt = now;
       if (nav.active && nav.tr && plan()) { say(d.toStart ? 'Has llegado a la gasolinera. Al salir te llevo al punto de salida.' : 'Has llegado a la gasolinera. Al salir te llevo de vuelta a la ruta.'); A.toast('Gasolinera. Al salir te llevo de vuelta a la ruta.', 'ok'); }
       else { endDetour('Has llegado a la gasolinera'); return; }
     }
@@ -512,7 +512,7 @@
     return gpxAsPlan({ name: name || 'Ruta grabada', title: 'Ruta para seguir', coords: coords, wps: [[a[1], a[0], 'Salida'], [b[1], b[0], 'Llegada']], pois: [] });
   }
 
-  window.RGNav = { detour: detour, preStart: preStart, gpxRoute: gpxRoute, togglePublic: togglePublic, explore: explore, renderPublic: renderPublic, trackAsPlan: trackAsPlan, gpxPicked: gpxPicked, onFix: onFix, sync: sync, redraw: function () { drawRejoin(); stopKey = ''; drawStops(); if (window.RGGroup) RGGroup.redraw(); }, state: nav, openMaps: openMaps, exportGpx: exportGpx, resolvePoint: function (t) { return resolvePoint(t); } };
+  window.RGNav = { refuelling: function () { return !!nav.detour || (nav.fuelAt && Date.now() - nav.fuelAt < 10 * 60000); }, detour: detour, preStart: preStart, gpxRoute: gpxRoute, togglePublic: togglePublic, explore: explore, renderPublic: renderPublic, trackAsPlan: trackAsPlan, gpxPicked: gpxPicked, onFix: onFix, sync: sync, redraw: function () { drawRejoin(); stopKey = ''; drawStops(); if (window.RGGroup) RGGroup.redraw(); }, state: nav, openMaps: openMaps, exportGpx: exportGpx, resolvePoint: function (t) { return resolvePoint(t); } };
 
   /* ================= importar enlace de Google Maps ================= */
   function readClipboard() {

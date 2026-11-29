@@ -121,7 +121,7 @@
     var at = function (age) { var best = null; for (var i = 0; i < S.buf.length; i++) { var a = now - S.buf[i][0]; if (a >= age) best = S.buf[i]; } return best; };
     var p5 = at(5000), p8 = at(8000), p16 = at(16000);
     var vNow = p5 ? dist(p5[1], p5[2], f.lat, f.lon) / ((now - p5[0]) / 1000) : null, vBefore = p8 && p16 && p8 !== p16 ? dist(p16[1], p16[2], p8[1], p8[2]) / ((p8[0] - p16[0]) / 1000) : null;
-    if (vNow != null && vNow > 4) { S.cand = null; S.alerted = false; return; }                 // en marcha
+    if (vNow != null && vNow > 4) { if (S.ask && S.ask.t) closeAsk(); S.cand = null; S.alerted = false; return; }   // en marcha: si la pregunta estaba en pantalla, se quita sola (nadie toca el móvil rodando)
     if (!S.cand && !S.alerted && vBefore != null && vBefore >= 11 && vNow != null && vNow < 1.5) S.cand = { t: now, lat: f.lat, lon: f.lon };   // de más de 40 km/h a parado en segundos
     if (S.cand && dist(S.cand.lat, S.cand.lon, f.lat, f.lon) > 40) S.cand = null;
     if (S.cand && !S.ask && now - S.cand.t >= 40000) { S.cand = null; ask(); }

@@ -490,7 +490,68 @@ var RGLib = (function () {
   }
   function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
 
-  return { dist: dist, findMapsUrl: findMapsUrl, parseMapsUrl: parseMapsUrl, parseMapsPoint: parseMapsPoint, mapsPointUrl: mapsPointUrl, isShortLink: isShortLink, extractUrl: extractUrl, makeLine: makeLine, project: project, pointAt: pointAt,
+  /* ---- Parada inesperada en grupo. Se mira cada 5 s en el móvil de cada uno, con la ruta en marcha. ----
+     Devuelve qué hacer: 'ask' (preguntar «¿Estás bien?»), 'close' (quitar la pregunta), 'retract' (quitar la pregunta y el
+     aviso de parada ya enviado) o 'none'. Se pregunta solo a quien se queda parado SIENDO EL ÚLTIMO: los de delante no ven
+     lo que pasa detrás. No se pregunta si tiene a alguien al lado (parado con él o por detrás, a menos de 200 m) ni si
+     todavía viene gente por detrás, que va a pasar por donde está.
+     st (se conserva entre llamadas): { buf, movedAt, okStop, asking, head }
+     inp: { now, rec, fix:{lat,lon,ts}, myAlert, myAlong, others:[{lat,lon,along,speed,at}], excuse }  (at ya en mi reloj) */
+  var STOP = { MOVE15: 60, STILL75: 30, RODE: 15 * 60000, FRESH: 180000, WITH: 200, SAME: 30, SLOW: 2.5, AHEAD: 300, COMING: 5000, COMING_FREE: 2000, GONE: 600 };
+  function brg(a, b) { var y = (b.lon - a.lon) * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), x = b.lat - a.lat; return Math.atan2(y, x) * 180 / Math.PI; }
+  function stopCheck(st, inp) {
+    var now = inp.now, f = inp.fix;
+    if (!st.buf) { st.buf = []; st.movedAt = 0; st.okStop = false; st.asking = false; st.head = null; }
+    var quit = function (retract) { var was = st.asking; st.asking = false; return retract && inp.myAlert === 'parada' ? 'retract' : (was ? 'close' : 'none'); };
+    // sin la ruta en marcha o sin posición reciente no se vigila nada (antes de salir, estar parado es lo normal)
+    if (!inp.rec || !f || now - f.ts > 20000) { st.buf = []; st.movedAt = 0; st.okStop = false; st.head = null; return quit(!inp.rec); }
+    st.buf.push([now, f.lat, f.lon]); while (st.buf.length && now - st.buf[0][0] > 90000) st.buf.shift();
+    var d15 = null, d75 = null, from15 = null;
+    for (var i = 0; i < st.buf.length; i++) {
+      var b = st.buf[i], age = now - b[0], dd = dist(b[1], b[2], f.lat, f.lon);
+      if (age >= 70000) d75 = dd;                                  // la muestra más reciente de hace 70 s o más
+      if (age >= 12000 && age <= 20000) { d15 = dd; from15 = b; }
+    }
+    if (d15 != null && d15 > STOP.MOVE15) {                       // en marcha (más de unos 15 km/h)
+      st.movedAt = now; st.okStop = false; st.head = brg({ lat: from15[1], lon: from15[2] }, f);
+      return quit(true);
+    }
+    var others = (inp.others || []).filter(function (r) { return r.lat != null && r.lon != null && now - r.at < STOP.FRESH; });
+    var route = inp.myAlong != null;
+    var rel = others.map(function (r) {
+      var d = dist(f.lat, f.lon, r.lat, r.lon), behind;
+      if (route && r.along != null) behind = r.along < inp.myAlong - STOP.SAME;
+      else if (st.head != null) { var da = Math.abs(((brg(f, r) - st.head + 540) % 360) - 180); behind = da > 90; }
+      else behind = false;
+      return { d: d, behind: behind, slow: r.speed != null && r.speed < STOP.SLOW, gap: route && r.along != null ? r.along - inp.myAlong : null };
+    });
+    // acompañado: alguien a menos de 200 m que está parado conmigo o viene por detrás (o prácticamente en el mismo punto)
+    var withMe = rel.some(function (x) { return x.d < STOP.SAME || (x.d < STOP.WITH && (x.behind || x.slow)); });
+    if (withMe) return quit(true);
+    if (st.asking || st.okStop || inp.myAlert || inp.excuse || d75 == null || d75 > STOP.STILL75) return 'none';   // parado menos de 70 s, ya preguntado, con otro aviso o repostando
+    if (!st.movedAt || now - st.movedAt > STOP.RODE) return 'none';                                               // solo si venía rodando con la ruta en marcha
+    if (!others.length) return 'none';
+    // todavía viene gente por detrás: pasarán por donde estoy
+    var coming = rel.some(function (x) { return x.behind && (x.gap != null ? -x.gap < STOP.COMING : x.d < STOP.COMING_FREE); });
+    if (coming) return 'none';
+    // y el grupo ya se ha ido por delante
+    var gone = rel.some(function (x) { return x.gap != null ? x.gap > STOP.AHEAD : (!x.behind && x.d > STOP.GONE); });
+    if (!gone) return 'none';
+    st.asking = true; return 'ask';
+  }
+  /* ---- Inicio para todos: ¿me arranca la ruta sola? ----
+     s (se conserva): { seen, ownRiding, ownGone } · at: hora de salida que dice el servidor · riding: el organizador manda posición ahora mismo
+     Devuelve true una sola vez por salida; si paro mi ruta a mano no me la vuelve a poner en marcha. */
+  function startCheck(s, at, now, riding, rec) {
+    var go = false;
+    if (at > (s.seen || 0)) { s.seen = at; s.ownGone = 0; if (now - at < 10 * 60000 || riding) { go = true; s.ownRiding = true; } }   // salida nueva
+    else if (riding) { if (!s.ownRiding) { go = true; s.ownRiding = true; } s.ownGone = 0; }                         // el organizador vuelve a rodar tras una pausa
+    // Se da por parado al organizador cuando lleva 5 minutos seguidos sin mandar posición. (Antes bastaba un instante sin
+    // cobertura: al volver su señal, se le reiniciaba la ruta a quien la había parado a mano.)
+    else if (s.ownRiding) { if (!s.ownGone) s.ownGone = now; else if (now - s.ownGone > 5 * 60000) s.ownRiding = false; }
+    return go && !rec;
+  }
+  return { stopCheck: stopCheck, startCheck: startCheck, STOP: STOP, dist: dist, findMapsUrl: findMapsUrl, parseMapsUrl: parseMapsUrl, parseMapsPoint: parseMapsPoint, mapsPointUrl: mapsPointUrl, isShortLink: isShortLink, extractUrl: extractUrl, makeLine: makeLine, project: project, pointAt: pointAt,
     rejoinTarget: rejoinTarget, rejoinGroup: rejoinGroup, mapsLegs: mapsLegs, planToGpx: planToGpx, rankGroup: rankGroup, stepsFromOsrm: stepsFromOsrm, gpxToPlan: gpxToPlan, poiKind: poiKind, stopKind: stopKind, stopSteps: stopSteps, navSteps: navSteps, LEVELS: LEVELS, LEVEL_HINT: LEVEL_HINT, paceScore: paceScore, riderScore: riderScore, levelAdvice: levelAdvice, makeGroups: makeGroups, viaPoints: viaPoints, trackSteps: trackSteps, placeSteps: placeSteps, fmtDist: fmtDist, spokenDist: spokenDist, Tracker: Tracker, cap: cap };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = RGLib;
