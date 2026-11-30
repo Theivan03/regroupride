@@ -603,7 +603,19 @@
     var pane = $('#evPane', s);
     if (EVP.tab === 'chat') { pane.innerHTML = chatHtml(e); chatWire(e); }
     else if (EVP.tab === 'fotos') { if (window.RGSocial && RGSocial.albumPane) RGSocial.albumPane(e, pane); else pane.innerHTML = '<div class="empty"><b>Sin fotos</b></div>'; }
-    else if (EVP.tab === 'gente') pane.innerHTML = goersHtml(e, att, c);
+    else if (EVP.tab === 'gente') {
+      // Los administradores marcan aquí mismo quién ha llegado: a esos, al iniciar, la ruta les arranca directamente.
+      var paintGoers = function () {
+        pane.innerHTML = goersHtml(e, att, c, canRun);
+        $$('[data-chk]', pane).forEach(function (bt) { bt.addEventListener('click', function () {
+          var uid2 = bt.dataset.chk, on = bt.dataset.on !== '1';
+          Cl.busy(bt, function () { return rpcOk('member_checkin', { p_event: e.id, p_user: uid2, p_on: on }).then(function () {
+            att.forEach(function (x) { if (x.user_id === uid2) x.checked_in_at = on ? new Date().toISOString() : null; }); paintGoers();
+          }); });
+        }); });
+      };
+      paintGoers();
+    }
     else if (EVP.tab === 'gastos') { if (window.RGTrips && RGTrips.embed) RGTrips.embed(e.id, 'money', pane, 'gastos'); }
     else {
       var x = e.extra || {}, row = function (act, icon, t, sub2, btn) { return '<' + (btn ? 'div' : 'button type="button"') + ' class="as-row" data-p="' + act + '">' + icn(icon) + '<span><b>' + t + '</b>' + (sub2 ? '<small>' + sub2 + '</small>' : '') + '</span>' + (btn ? '<button class="btn small" type="button" data-p="' + btn[0] + '">' + btn[1] + '</button>' : icn('chev')) + '</' + (btn ? 'div' : 'button') + '>'; };
@@ -634,14 +646,19 @@
       }); });
     }
   }
-  function goersHtml(e, att, c) {
+  function goersHtml(e, att, c, canMark) {
     var going = att.filter(function (x) { return x.status === 'going'; }), off = att.filter(function (x) { return x.status === 'offered'; }), evAd = S.evAdmins[e.id] || [], org = e.created_by;
     var said = {}; att.forEach(function (x) { if (x.bike) said[x.user_id] = x.bike; });   // la moto que dijo al apuntarse, aunque no la tenga guardada
-    var person = function (uid, tag, comp) { return '<div class="as-row">' + ava(uid) + '<span><b>' + esc(who(uid)) + (tag ? '<i class="as-tag">' + tag + '</i>' : '') + (comp ? '<i class="as-tag">+1</i>' : '') + '</b><small>' + esc(bike(uid) || said[uid] || '') + '</small></span></div>'; };
+    var person = function (uid, tag, comp, g) {
+      var mark = !canMark || !g ? '' : uid === org ? '<i class="as-tag">Organiza</i>' : '<button class="as-tagbtn' + (g.checked_in_at ? ' on' : '') + '" data-chk="' + uid + '" data-on="' + (g.checked_in_at ? '1' : '0') + '" type="button">' + (g.checked_in_at ? 'Ha llegado' : 'Sin llegar') + '</button>';
+      return '<div class="as-row">' + ava(uid) + '<span><b>' + esc(who(uid)) + (tag ? '<i class="as-tag">' + tag + '</i>' : '') + (comp ? '<i class="as-tag">+1</i>' : '') + '</b><small>' + esc(bike(uid) || said[uid] || '') + '</small></span>' + mark + '</div>';
+    };
+    var here = going.filter(function (x) { return x.checked_in_at; }).length;
     var people = going.length + going.filter(function (x) { return x.companion; }).length;
     return (org ? '<span class="label">Organiza</span><div class="as-rows">' + person(org, 'admin') + '</div>' : '') +
       '<span class="label">Van · ' + going.length + (e.capacity ? ' de ' + e.capacity + ' plazas' : going.length === 1 ? ' moto' : ' motos') + (people > going.length ? ' · ' + people + ' personas' : '') + '</span>' +
-      (going.length || off.length ? '<div class="as-rows">' + going.map(function (g) { return person(g.user_id, evAd.indexOf(g.user_id) >= 0 ? 'admin' : '', g.companion); }).join('') + off.map(function (g) { return person(g.user_id, 'por confirmar', g.companion); }).join('') + '</div>' : '<div class="empty small"><b>Nadie apuntado todavía</b>Sé el primero.</div>');
+      (canMark && going.length ? '<p class="muted rg-small" style="margin:0;text-align:left">Han llegado ' + here + ' de ' + going.length + '. A quien marques como llegado, la ruta le arranca sola cuando la inicies.</p>' : '') +
+      (going.length || off.length ? '<div class="as-rows">' + going.map(function (g) { return person(g.user_id, evAd.indexOf(g.user_id) >= 0 ? 'admin' : '', g.companion, g); }).join('') + off.map(function (g) { return person(g.user_id, 'por confirmar', g.companion); }).join('') + '</div>' : '<div class="empty small"><b>Nadie apuntado todavía</b>Sé el primero.</div>');
   }
 
   // «Ir al punto de salida»: lo pone en el mapa de la app con el camino desde donde estás. «Iniciar ruta» te guía hasta allí.
