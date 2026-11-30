@@ -213,7 +213,7 @@ body.as-rec .map-top .rg-bell,body.as-drawing .map-top .rg-bell,body.as-drawing 
 .map-ctrls>button{width:48px!important;height:48px!important;border-radius:14px!important;background:var(--tinta)!important;color:var(--sobre-tinta)!important;box-shadow:var(--sombra-mapa)!important;border:0!important}
 .map-ctrls>button.as-fl-txt{width:auto!important;padding:0 14px!important;gap:8px;font:700 17px/1 var(--font-titulo);letter-spacing:.04em;text-transform:uppercase}
 .map-ctrls>button[aria-pressed="true"]{color:var(--accion)!important}
-body.as-rec #btnNear,body.as-drawing #btnNear{display:none!important}
+body.as-drawing #btnNear{display:none!important}   /* en marcha sigue a la vista: gasolineras, peligros, sitios y fotógrafos */
 body.as-drawing #btnPlanBack{position:fixed;left:16px;top:max(12px,env(safe-area-inset-top,0px));z-index:6}
 .as-strip{appearance:none;border:0;position:absolute;z-index:3;left:16px;right:16px;top:calc(max(12px,env(safe-area-inset-top,0px)) + 58px);min-height:52px;display:flex;align-items:center;gap:10px;padding:0 14px;border-radius:14px;background:var(--aviso);color:#15140F;box-shadow:var(--sombra-mapa);font:700 19px/1.1 var(--font-titulo);letter-spacing:.02em;text-transform:uppercase;text-align:left}
 .as-strip svg{width:22px;height:22px;flex:none}
