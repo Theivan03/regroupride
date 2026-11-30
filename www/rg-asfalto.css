@@ -780,3 +780,15 @@ html body .rg-votebtn[aria-pressed=true]{background:var(--accion);color:var(--so
 .rg-form label.as-switch-row b{font:700 17px/1.15 var(--font-titulo)!important;letter-spacing:.02em;text-transform:uppercase}
 .rg-form label.as-switch-row .switch{flex:0 0 48px!important;width:48px;height:28px}
 .rg-form label.as-switch-row .switch input{width:100%;height:100%;min-height:0;margin:0;padding:0}
+
+/* 0.61.4 — cartel de indicaciones más pequeño (dos líneas como mucho) y los botones del mapa siempre por debajo de él */
+.nav-banner{padding:10px 14px!important;gap:10px!important;align-items:center!important}
+.nav-banner .nav-ico svg{width:34px!important;height:34px!important}
+.nav-banner #navDist{font:700 26px/1 var(--font-cifra)!important}
+.nav-banner #navText{font:600 15px/1.2 var(--font-texto)!important;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nav-banner .nav-sub{font:600 13px/1.2 var(--font-texto)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav-banner .nav-main{align-items:baseline;gap:8px;min-width:0}.nav-banner .nav-txt{min-width:0}
+body.as-rec .nav-banner:not([hidden])~.map-ctrls,body.as-rec .nav-banner:not([hidden])~.as-strip{top:var(--nav-b,calc(max(12px,env(safe-area-inset-top,0px)) + 96px))!important}
+/* recién entrado y antes del recorrido: no se puede tocar la app (las hojas y los permisos van por encima) */
+body.rg-tourwait::after{content:"";position:fixed;inset:0;z-index:2900}
+.rg-tour-bub p b{font-weight:800}

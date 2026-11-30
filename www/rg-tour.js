@@ -5,17 +5,23 @@
   var $ = function (s) { return document.querySelector(s); };
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
   var STEPS = [
-    { s: '#btnRide', v: 'map', t: 'Iniciar ruta', x: 'Empieza a grabar: recorrido, kilómetros, velocidad e inclinación en cada curva. Debajo tienes «Solo medir», para un recado que no quieres guardar.' },
-    { s: '#asWho', v: 'map', t: '¿Con quién vas?', x: 'Es lo único que se pregunta antes de salir. Solo: la app vigila las paradas bruscas y avisa a tus contactos. En grupo: os veis todos en el mapa.' },
-    { s: '#btnNear', v: 'map', t: 'Cerca', x: 'Gasolineras con precio, peligros avisados, sitios moteros y fotógrafos, todo lo que tienes alrededor.' },
-    { s: '.tab[data-view=rides]', v: 'map', t: 'Rutas', x: 'Las que has hecho, las que planeas y las de otros. Dibuja una en el mapa, deja que la app te genere una vuelta o importa un GPX.' },
-    { s: '.tab[data-view=club]', v: 'map', t: 'Comunidad', x: 'Tu grupo: sus salidas, sus chats y su información. Tocando el nombre cambias de comunidad, buscas otra o creas la tuya.' },
-    { s: '#rgTourDemo .as-ev', v: 'club', demo: 'events', t: 'Una salida', x: 'Tócala para verla entera: el plan, el chat, las fotos y quién va. Un solo botón: «Apuntarme».' },
-    { s: '#rgTourDemo [data-t=chats]', v: 'club', demo: 'chats', t: 'Chats', x: 'Los avisos de la comunidad, los chats de tus salidas y los grupos, en un sitio. La campana ya solo trae avisos.' },
-    { s: '.tab[data-view=profile]', v: 'profile', t: 'Yo', x: 'Tu perfil y cinco accesos: tu moto, tus estadísticas y logros, la seguridad, los ajustes y la ayuda.' },
-    { s: '#yoNav [data-go=garage]', v: 'profile', t: 'Mi moto', x: 'El odómetro, el taller, los papeles con sus vencimientos y los gastos. La moto que guardes aquí se usa al apuntarte a una salida.' },
-    { s: '#yoNav [data-go=security]', v: 'profile', t: 'Seguridad', x: 'Tus contactos de emergencia, el enlace para que tu familia vea por dónde vas y la zona de privacidad de las rutas que publicas.' },
-    { s: '#yoNav [data-go=help]', v: 'profile', t: 'Ayuda', x: 'Aquí puedes volver a ver este recorrido en «Cómo funciona», mandar una recomendación o avisar de un fallo, y saber quién hace la app: no es una multinacional, es un motero como tú.', end: true }
+    { s: '', v: 'map', t: "Bienvenido a ReGroupRide", x: "Es una app para rodar en moto: graba tus rutas, te guía, y si vais varios os veis en el mapa y os avisáis sin tocar el teléfono. Te enseño lo principal en dos minutos. Puedes repetir este recorrido cuando quieras en Yo › Ayuda › «Cómo funciona»." },
+    { s: '#btnRide', v: 'map', t: "Iniciar ruta", x: "Empieza a grabar: recorrido, kilómetros, velocidad e inclinación en cada curva. Sigue grabando con la pantalla apagada o el móvil en el bolsillo. Al pulsar «Parar», la ruta se guarda sola en Rutas › Hechas. Debajo tienes «Solo medir», para un recado que no quieres guardar." },
+    { s: '#asWho', v: 'map', t: "¿Con quién vas?", x: "<b>Solo:</b> si frenas de golpe y no vuelves a moverte, la app te pregunta si estás bien y, si no contestas, avisa a tus contactos de emergencia con tu posición.<br><b>En grupo:</b> creas un grupo y pasas el código o el QR, o te unes al de otro. Cuando el administrador inicia la ruta, les arranca a todos." },
+    { s: '', v: 'map', t: "Rodando en grupo", x: "Ves a cada compañero en el mapa con su foto; tocándolo sabes a qué distancia va y puedes llamarle. Con «Avisar» mandas un SOS, una avería o que necesitas gasolina: le salta al administrador más cercano. Si te quedas parado siendo el último, la app te pregunta si estás bien. Y con el móvil bloqueado tienes tres botones grandes para avisar sin desbloquear." },
+    { s: '#btnNear', v: 'map', t: "Cerca", x: "Lo que tienes alrededor: gasolineras con su precio, peligros y radares que han avisado otros moteros, sitios moteros y fotógrafos. Con una ruta cargada te dice qué gasolinera te pilla mejor de camino; si pulsas «Ir» en marcha, te lleva hasta ella y después te devuelve a la ruta." },
+    { s: '#btnBell', v: 'map', t: "Avisos", x: "La campana reúne lo que te llega: una salida nueva en tu comunidad, que te han aceptado en un grupo, una respuesta a una sugerencia tuya… El número indica cuántos tienes sin leer." },
+    { s: '.tab[data-view=rides]', v: 'map', t: "Rutas", x: "Todo lo que tiene que ver con rutas: las que has hecho, las que planeas y las de otros moteros." },
+    { s: '#ruTabs', v: 'rides', t: "Hechas, planeadas y de otros", x: "<b>Hechas:</b> cada ruta grabada con su mapa, cifras e inclinación; puedes compartirla como imagen para una historia.<br><b>Planeadas:</b> dibuja una en el mapa, deja que la app te genere una vuelta o importa un GPX. Con una planeada cargada, la app te guía con indicaciones y voz.<br><b>De otros:</b> rutas publicadas para copiar. Deslizando una ruta hacia la izquierda se borra." },
+    { s: '.tab[data-view=club]', v: 'rides', t: "Comunidad", x: "Tu club o tu grupo de amigos: sus salidas, sus chats y su información. Tocando el nombre de arriba cambias de comunidad, buscas otra o creas la tuya." },
+    { s: '#rgTourDemo .as-ev', v: 'club', demo: 'events', t: "Una salida", x: "Tócala para verla entera: el plan, el chat, las fotos y quién va. Con «Apuntarme» dices que vas y con qué moto. El día de la salida, el organizador marca quién ha llegado y, cuando la inicia, la ruta os arranca a todos a la vez." },
+    { s: '#rgTourDemo [data-t=chats]', v: 'club', demo: 'chats', t: "Chats", x: "Los avisos de los administradores, los chats de tus salidas y los grupos de la comunidad, en un solo sitio. Puedes silenciar el que no te interese." },
+    { s: '.tab[data-view=profile]', v: 'club', t: "Yo", x: "Tu perfil y cinco accesos: tu moto, tus estadísticas, la seguridad, los ajustes y la ayuda." },
+    { s: '#yoNav [data-go=garage]', v: 'profile', t: "Mi moto", x: "El odómetro, el taller, los papeles con sus vencimientos y los gastos por meses. La app te avisa cuando toca una revisión o caduca la ITV o el seguro. La moto que guardes aquí se usa sola al apuntarte a una salida." },
+    { s: '#yoNav [data-go=stats]', v: 'profile', t: "Estadísticas y logros", x: "Tus kilómetros, horas, inclinación máxima y medias, con metas que te pones tú y logros que se van desbloqueando al rodar." },
+    { s: '#yoNav [data-go=security]', v: 'profile', t: "Seguridad", x: "Tus contactos de emergencia, el enlace para que tu familia vea por dónde vas en directo y la zona de privacidad, que esconde tu casa en las rutas que publicas." },
+    { s: '#yoNav [data-go=settings]', v: 'profile', t: "Ajustes", x: "Idioma, kilómetros o millas, tema claro u oscuro, la voz de las indicaciones y los permisos. En «Cuenta» está tu teléfono para las rutas, las personas que has ocultado y la opción de eliminar la cuenta." },
+    { s: '#yoNav [data-go=help]', v: 'profile', t: "Ayuda", x: "Aquí puedes volver a ver este recorrido en «Cómo funciona», proponer una mejora (los demás pueden votarla) o avisar de un fallo, y saber quién hace la app: no es una multinacional, es un motero como tú.", end: true }
   ];
   function demo(kind) {
     var host = $('#view-club'), d = $('#rgTourDemo');
@@ -62,7 +68,7 @@
     [420, 700, 1100].forEach(function (ms) { setTimeout(function () { if (running && i === at) place(); }, ms); });      // la pantalla entra con movimiento: se remide al acabar
   }
   function start() {
-    if (running) return; running = true; i = 0; document.body.classList.add('rg-touring');
+    if (running) return; running = true; i = 0; hold(false); document.body.classList.add('rg-touring');
     el = document.createElement('div'); el.className = 'rg-tour'; el.innerHTML = '<div class="rg-tour-hole"></div><div class="rg-tour-bub"></div>';
     document.body.appendChild(el);
     el.addEventListener('click', function (ev) {
@@ -88,17 +94,22 @@
     if (!(u.user_metadata && u.user_metadata.tour === true) && Cl.sb) { try { Cl.sb.auth.updateUser({ data: { tour: true } }).then(function () {}, function () {}); } catch (e) {} }
   }
   var calm = 0, auto = !navigator.webdriver || store('rg.test.tour') === '1', timer = null;
+  // Entre que entra por primera vez y aparece el recorrido no se deja tocar la app (los permisos y las hojas, sí): así no se
+  // empieza a hacer nada a medias. Por si algo fallara, el bloqueo se quita solo a los 20 s.
+  var holdT = 0;
+  function hold(on) { clearTimeout(holdT); document.body.classList.toggle('rg-tourwait', !!on); if (on) holdT = setTimeout(function () { hold(false); }, 20000); }
   function watch() {
     clearInterval(timer); calm = 0;
     if (!auto) return;
+    var u0 = Cl && Cl.user && Cl.user(); hold(!!(u0 && !seen(u0)));
     timer = setInterval(function () {
       var u = Cl && Cl.user && Cl.user();
-      if (!u) { calm = 0; return; }
-      if (seen(u)) { clearInterval(timer); return; }
+      if (!u) { calm = 0; hold(false); return; }
+      if (seen(u)) { clearInterval(timer); hold(false); return; }
       var sh = $('#rgSheet'), ok = sh && sh.hidden && !(Cl.pageOpen && Cl.pageOpen()) && !(A.isRec && A.isRec()) && document.visibilityState !== 'hidden' && !$('.rg-crop');
       calm = ok ? calm + 1 : 0;
-      if (calm >= 3) { clearInterval(timer); mark(); start(); }       // se apunta al empezar: si lo cierran a medias, no vuelve a salir
-    }, 1500);
+      if (calm >= 2) { clearInterval(timer); mark(); start(); }       // se apunta al empezar: si lo cierran a medias, no vuelve a salir
+    }, 400);
   }
   if (Cl && Cl.onChange) Cl.onChange(function () { watch(); }); else watch();
   window.RGTour = { start: function () { if (Cl && Cl.closeSheet) Cl.closeSheet(); start(); }, watch: function () { auto = true; watch(); } };

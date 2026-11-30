@@ -177,6 +177,13 @@
     if (d.last && d.last.offRoute && !d.busy && now - d.made > 20000) makeDetour(fix, false);   // te has salido del desvío: se recalcula desde donde estás
   }
   (function () { var nb = $('#navBanner'); if (nb) nb.addEventListener('click', function () { if (!nav.detour) return; if (window.RGUI && RGUI.snack) RGUI.snack('Desvío a la gasolinera', 'Quitar', function () { endDetour(); A.toast('Desvío quitado.', 'ok'); }, 5000); }); })();
+  (function () {
+    var nb = $('#navBanner'); if (!nb) return;
+    var fit = function () { var r = nb.hidden ? null : nb.getBoundingClientRect(); document.documentElement.style.setProperty('--nav-b', r && r.height ? Math.round(r.bottom + 10) + 'px' : ''); };
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(nb);
+    if (window.MutationObserver) new MutationObserver(fit).observe(nb, { attributes: true, attributeFilter: ['hidden', 'class'] });
+    window.addEventListener('resize', fit); fit();
+  })();
   function makeRejoin(fix, announce) {
     var p = plan(); if (!p || !nav.tr || nav.rejoinBusy) return;
     var going = nav.toStart && !nav.tr.state.started;      // aún de camino a la salida
@@ -1021,7 +1028,7 @@
   }
   var missT = 0;
   function showMissing(s, still) {
-    if (!$('#rgSheet').hidden) { clearTimeout(missT); missT = setTimeout(function () { permAt = 0; checkAll(false); }, 5000); return; }      // hay otra ventana abierta (la de entrada, por ejemplo): se vuelve a mirar enseguida
+    if (!$('#rgSheet').hidden) { clearTimeout(missT); missT = setTimeout(function () { permAt = 0; checkAll(false); }, 1200); return; }      // hay otra ventana abierta (la de entrada, por ejemplo): se vuelve a mirar enseguida
     var noFull = s.fullScreen === false, onlyFull = noFull && !still.length && s.locationOn;
     var rows = still.map(function (n) { return '<div class="perm"><div><b>' + n[1] + '</b><span class="muted">' + n[2] + '</span></div><span class="mstatus due">Falta</span></div>'; }).join('') +
       (s.locationOn ? '' : '<div class="perm"><div><b>Ubicación del teléfono</b><span class="muted">Está apagada: sin ella la app no sabe dónde estás.</span></div><span class="mstatus due">Apagada</span></div>') +
@@ -1040,6 +1047,8 @@
   function ensure() { return SYS ? checkAll(false).then(function (ok) { if (!ok) A.toast('Sin ubicación no se puede seguir ni grabar la ruta.', 'warn'); return ok; }) : oldEnsure(); }
   if (SYS) {
     setTimeout(function () { checkAll(false); }, 1800);
+    // Nada más entrar con la cuenta se piden los permisos que falten (antes podían tardar varios segundos en salir).
+    var hadUser = !!user; authListeners.push(function (u) { if (u && !hadUser) { clearTimeout(missT); setTimeout(function () { permAt = 0; checkAll(false); }, 350); } hadUser = !!u; });
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Date.now() - permAt > 12000) setTimeout(function () { checkAll(false); }, 600); });
   }
   function oldEnsure() {
