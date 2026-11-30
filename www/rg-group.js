@@ -28,6 +28,8 @@
     return sb.rpc('ride_sync', Object.assign({ p_id: G.s.id }, args || {})).then(function (r) {
       G.busy = false;
       if (r.error) { if (/no estás en este grupo/i.test(r.error.message || '')) { leaveLocal('Ya no estás en el grupo.'); } return; }
+      // Mi primera posición de esta ruta: se avisa por el canal en directo para que los demás me pinten ya, sin esperar a su siguiente consulta.
+      if (args && args.p_lat != null && !G.posSent) { G.posSent = true; ring('pos'); }
       var d = r.data || {};
       if (d.ended) {
         var was = A.isRec();
@@ -94,7 +96,8 @@
   function amAdmin() { return !!(G.s && (G.admin || G.s.owner)); }
   function row(id) { return G.rows.filter(function (q) { return q.user_id === id; })[0] || null; }
   function nameOf(id) { var x = row(id); return x ? x.name : 'Un administrador'; }
-  function pace() { return (G.s && (amAdmin() || (G.s.myAlert && !G.s.mySeen))) ? FAST : EVERY; }
+  // Los tres primeros minutos de mi ruta también cada 5 s: es cuando todos arrancan y hay que verse cuanto antes.
+  function pace() { return (G.s && (amAdmin() || (G.s.myAlert && !G.s.mySeen) || Date.now() - (G.recAt || 0) < 180000)) ? FAST : EVERY; }
   // Medición durante la ruta: cada dos minutos se apunta mi velocidad media en movimiento y mi inclinación media en curva
   // de lo que llevo de ruta. Sirve, junto con el nivel y el historial, para repartir los grupos.
   function sendPace() {
@@ -134,6 +137,9 @@
     if (!G.s && G.wasRec && !rec && A.dropGroupPlan) A.dropGroupPlan();   // salí del grupo en marcha: al parar, su ruta deja de seguirse
     // Un administrador inicia a mano: se les inicia a los demás. (Si a mí me la ha iniciado otro, no la reenvío.)
     if (G.s && !G.wasRec && rec && !A.isDemo() && sb) {
+      // Empiezo a rodar: mi posición sale ya (no a los 15 s) si el GPS la tiene.
+      G.recAt = Date.now(); G.posSent = false; G.lastSync = 0;
+      var f0 = A.lastFix && A.lastFix(); if (f0 && Date.now() - f0.ts < 20000) setTimeout(function () { if (G.s && A.isRec()) onFix(f0, null); }, 300);
       var auto = Date.now() - G.autoStart < 30000; G.autoStart = 0;
       if (amAdmin() && !auto) sb.rpc('ride_start', { p_id: G.s.id }).then(function (r) { if (r && r.error) console.warn('ride_start', r.error.message); else ring('start'); }, noop);
     }
@@ -454,7 +460,8 @@
       if (!mk) { var el = document.createElement('div'); el.className = 'rider-marker'; el.addEventListener('click', function (e) { e.stopPropagation(); person(r.user_id); }); mk = G.markers[r.user_id] = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([r.lon, r.lat]).addTo(m); }
       mk.setLngLat([r.lon, r.lat]);
       var e2 = mk.getElement(), al = alertOf(r.user_id); var rw = row(r.user_id); e2.classList.toggle('admin', !!(rw && (rw.admin || rw.owner))); e2.classList.toggle('alert', !!al); e2.classList.toggle('stale', r.stale); e2.classList.toggle('off', !r.stale && r.off); e2.classList.toggle('behind', !r.stale && !r.off && r.behind); var pic = rw && /^https:\/\//.test(rw.avatar || '') ? rw.avatar : '';
-      if (e2.dataset.pic !== pic) { e2.dataset.pic = pic; e2.style.backgroundImage = pic ? 'url("' + pic.replace(/["\\)]/g, '') + '")' : ''; e2.classList.toggle('pic', !!pic); }
+      // con !important: la hoja de estilos fija el fondo del marcador y, sin esto, tapaba la foto (se veía en blanco)
+      if (e2.dataset.pic !== pic) { e2.dataset.pic = pic; if (pic) e2.style.setProperty('background-image', 'url("' + pic.replace(/["\\)]/g, '') + '")', 'important'); else e2.style.removeProperty('background-image'); e2.classList.toggle('pic', !!pic); }
       e2.textContent = pic ? '' : (r.name || '?').charAt(0).toUpperCase(); e2.title = r.name;
     });
     Object.keys(G.markers).forEach(function (id) { if (!seen[id]) { G.markers[id].remove(); delete G.markers[id]; } });
