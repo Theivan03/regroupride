@@ -80,6 +80,34 @@
   if ($('#asWho')) $('#asWho').addEventListener('click', function () { who(false); });
   if ($('#asRoute')) $('#asRoute').addEventListener('click', function () { A.showView('rides'); ruTab('plans'); });
   if ($('#btnNear')) $('#btnNear').addEventListener('click', function () { near('gasolina'); });
+  /* ---- Parada: desayuno, comida, mirador… El reloj se detiene y, en grupo, se entera todo el mundo. ---- */
+  (function () {
+    var bt = $('#btnParada'); if (!bt) return;
+    var WHY = [['desayuno', 'Desayuno', 'cup'], ['comida', 'Comida', 'star'], ['mirador', 'Mirador', 'camera'], ['descanso', 'Descanso', 'bed'], ['gasolina', 'Gasolina', 'fuel'], ['otra', 'Otra', 'more']];
+    var ic = function (n) { return '<svg><use href="#i-' + n + '"/></svg>'; };
+    var paint = function () {
+      var st = A.stopNow && A.stopNow(), pill = $('#asStopPill');
+      bt.classList.toggle('on', !!st); $('#btnParadaT').textContent = st ? 'Seguir' : 'Parada';
+      bt.querySelector('use').setAttribute('href', st ? '#i-play' : '#i-pause');
+      if (!st) { if (pill) pill.remove(); return; }
+      if (!pill) { pill = document.createElement('button'); pill.type = 'button'; pill.id = 'asStopPill'; pill.className = 'as-stop-pill'; pill.addEventListener('click', pick); var host = $('#asRideBtns'); host.parentNode.insertBefore(pill, host); }
+      var min = Math.floor((Date.now() - st.t0) / 60000);
+      pill.innerHTML = ic('pause') + '<span><b>En parada' + (st.why && A.stopWhy[st.why] && st.why !== 'otra' ? ' · ' + A.stopWhy[st.why] : '') + '</b><small>' + (min < 1 ? 'Ahora mismo' : min + ' min') + ' · el reloj está parado' + (st.why ? '' : ' · toca para decir por qué') + '</small></span>';
+    };
+    function pick() {
+      var st = A.stopNow && A.stopNow(), grp = window.RGGroup && RGGroup.state && RGGroup.state.s, adm = grp && RGGroup.isAdmin && RGGroup.isAdmin();
+      window.RGCloud.sheet('<div class="head"><h1>' + (st ? 'Estás en parada' : 'Parada') + '</h1><button class="btn small icon" id="stX" type="button" title="Cerrar">' + ic('close') + '</button></div>' +
+        '<p class="muted" style="text-align:left;margin:0">' + (grp ? (adm ? 'Eres administrador: la parada vale para todo el grupo. A cada uno le sale el aviso y se le para el reloj.' : 'Se avisa al grupo de que has parado.') : 'El reloj se detiene y la parada queda apuntada en la ruta. Al volver a rodar sigue sola.') + '</p>' +
+        '<div class="as-acts3 as-why">' + WHY.map(function (w) { return '<button type="button" data-w="' + w[0] + '"' + (st && st.why === w[0] ? ' aria-pressed="true"' : '') + '>' + ic(w[2]) + w[1] + '</button>'; }).join('') + '</div>' +
+        (st ? '<button class="btn big primary" id="stGo" type="button">' + ic('play') + 'Seguir la ruta</button>' : ''));
+      $('#stX').addEventListener('click', window.RGCloud.closeSheet);
+      $$('#rgSheet [data-w]').forEach(function (b) { b.addEventListener('click', function () { window.RGCloud.closeSheet(); A.stopBegin(b.dataset.w, { manual: true }); if (window.RGGroup && RGGroup.myStop) RGGroup.myStop(b.dataset.w); }); });
+      if ($('#stGo')) $('#stGo').addEventListener('click', function () { window.RGCloud.closeSheet(); A.stopEnd(); });
+    }
+    bt.addEventListener('click', function () { if (A.stopNow && A.stopNow()) { A.stopEnd(); return; } pick(); });
+    document.addEventListener('rg:stop', paint);
+    setInterval(function () { if (A.stopNow && A.stopNow()) paint(); }, 20000);
+  })();
   if ($('#btnAvisar')) $('#btnAvisar').addEventListener('click', function () { if (group() && window.RGGroup) RGGroup.openAlert(); else if (window.RGRoad) RGRoad.hazard(); });
   if ($('#btnPlanBack')) $('#btnPlanBack').addEventListener('click', function () {
     var out = function () { planBack = true; A.exitPlanMode(); A.showView('rides'); };

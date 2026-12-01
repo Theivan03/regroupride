@@ -45,6 +45,7 @@
       G.rows.forEach(function (x) { if (x.lat == null && x.alert && x.alert_lat != null) { x.lat = x.alert_lat; x.lon = x.alert_lon; } });
       G.rank = L.rankGroup(G.rows, me(), Date.now() + G.skew);
       draw(); badge(); if (G.sheetOpen) renderSheet();
+      groupStop(d.stop || null);
       if (G.s.autoEntry && d.entry && window.RGNav && RGNav.setEntry) { G.s.autoEntry = false; RGNav.setEntry(d.entry); save(); }   // el organizador ya ha elegido por dónde se entra
       alerts(); checkStart(d.started || 0, d.now || Date.now(), riding); groupsCheck();
     }, function () { G.busy = false; });
@@ -235,7 +236,7 @@
     if (!G.s || !uid) { SW.buf = null; stopAskClose(); return; }
     var mine = row(uid);
     var act = L.stopCheck(SW, { now: now, rec: A.isRec() && !A.isDemo(), fix: f, myAlert: G.s.myAlert || null, myAlong: mine && mine.along != null ? mine.along : null,
-      excuse: !!(window.RGNav && RGNav.refuelling && RGNav.refuelling()),
+      excuse: !!(window.RGNav && RGNav.refuelling && RGNav.refuelling()) || !!(A.stopNow && A.stopNow()),      // repostando o en una parada marcada
       others: G.rows.filter(function (r) { return r.user_id !== uid; }).map(function (r) { return { lat: r.lat, lon: r.lon, along: r.along, speed: r.speed, at: r.at - G.skew }; }) });
     if (act === 'ask') stopAsk();
     else if (act === 'close' || act === 'retract') { stopAskClose(); if (act === 'retract' && G.s.myAlert === 'parada') sendAlert(null); }
@@ -412,6 +413,34 @@
     });
   }
   // «¿Vienes a la ruta?»: rutas de evento que un administrador ha iniciado y a las que estoy apuntado.
+  /* ---- Paradas en grupo ----
+     Un administrador marca la parada: vale para todos (a cada uno se le para el reloj cuando se detiene).
+     Quien no es administrador: se avisa al grupo de que ha parado («Parada»), como hasta ahora. */
+  function myStop(why) {
+    if (!G.s || !sb) return;
+    if (amAdmin()) { G.s.stopMine = true; save(); sb.rpc('ride_stop', { p_id: G.s.id, p_why: why || 'otra' }).then(function (r) { if (r && !r.error) ring('stop'); }, noop); }
+    else if (!G.s.myAlert) sendAlert('pausa');
+  }
+  function groupStop(gs) {
+    var uid = me(), mine = A.stopNow && A.stopNow();
+    if (gs && gs.at !== G.s.stopAt) {
+      G.s.stopAt = gs.at; G.s.stopMine = gs.uid === uid; save();
+      if (gs.uid !== uid && A.isRec() && Date.now() + G.skew - gs.at < 30 * 60000) {
+        var lab = (A.stopWhy && A.stopWhy[gs.why]) || 'Parada';
+        A.stopBegin(gs.why, { group: true });
+        A.toast('Parada del grupo: ' + lab.toLowerCase() + '. Lo ha marcado ' + (gs.by || 'el organizador') + '.', 'ok'); speak('Parada del grupo. ' + lab + '.');
+      }
+    } else if (!gs && G.s.stopAt) {
+      G.s.stopAt = 0; save();
+      if (mine && mine.group) { A.toast('El grupo sigue la ruta.', 'ok'); speak('El grupo sigue.'); }
+    }
+  }
+  document.addEventListener('rg:stop', function (e) {       // mi parada termina (he vuelto a rodar o he pulsado «Seguir»)
+    if (e.detail || !G.s || !sb) return;
+    if (G.s.myAlert === 'pausa') sendAlert(null);
+    // la parada del grupo la quita quien la marcó, no cualquier administrador que arranque antes
+    if (amAdmin() && G.s.stopMine) { G.s.stopAt = 0; G.s.stopMine = false; save(); sb.rpc('ride_stop', { p_id: G.s.id, p_why: null }).then(function (r) { if (r && !r.error) ring('stop'); }, noop); }
+  });
   function autoDone() { try { return JSON.parse(localStorage.getItem('rg.calls.auto') || '{}'); } catch (e) { return {}; } }
   function declined() { try { return JSON.parse(localStorage.getItem('rg.calls.no') || '{}'); } catch (e) { return {}; } }
   function checkCalls(force) {
@@ -546,6 +575,6 @@
   var first = true;   // la primera llamada llega antes de saber si hay sesión guardada
   Cl.onChange(function (u) { if (u) setTimeout(function () { checkCalls(false); }, 2500); if (first) { first = false; return; } if (!u && G.s) { G.s = null; G.rows = []; G.rank = null; save(); draw(); } sync(); if (u && G.s) call(); });
   document.addEventListener('visibilitychange', tick);
-  window.RGGroup = { join: join, scan: scan, create: create, qr: qrSvg, share: share, leave: function () { if (!G.s) return; var id = G.s.id; leaveLocal(); sb.rpc('ride_leave', { p_id: id }).then(function () {}, function () {}); }, count: function () { return G.s ? (G.rank ? G.rank.total + G.rank.waiting : 1) : 0; }, canScan: function () { return !!P.CapacitorBarcodeScanner; }, onFix: onFix, sync: sync, redraw: redraw, open: open, openAlert: openAlert, enter: enter, checkCalls: checkCalls, askStop: askStop, state: G };
+  window.RGGroup = { myStop: myStop, isAdmin: function () { return amAdmin(); }, join: join, scan: scan, create: create, qr: qrSvg, share: share, leave: function () { if (!G.s) return; var id = G.s.id; leaveLocal(); sb.rpc('ride_leave', { p_id: id }).then(function () {}, function () {}); }, count: function () { return G.s ? (G.rank ? G.rank.total + G.rank.waiting : 1) : 0; }, canScan: function () { return !!P.CapacitorBarcodeScanner; }, onFix: onFix, sync: sync, redraw: redraw, open: open, openAlert: openAlert, enter: enter, checkCalls: checkCalls, askStop: askStop, state: G };
   sync();
 })();

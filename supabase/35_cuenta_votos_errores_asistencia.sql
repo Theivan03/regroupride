@@ -256,3 +256,27 @@ begin
   a := '''event_id'', s.event_id,';
   if position('''entry'', s.entry' in d) = 0 and position(a in d) > 0 then d := replace(d, a, a || ' ''entry'', s.entry,'); execute d; end if;
 end $$;
+
+-- ---------- 11) Parada del grupo (desayuno, comida, mirador…): la marca un administrador y vale para todos ----------
+alter table public.ride_sessions add column if not exists stop jsonb;
+create or replace function public.ride_stop(p_id uuid, p_why text) returns void
+language plpgsql security definer set search_path = public as $$
+declare nm text;
+begin
+  if not exists (select 1 from public.ride_sessions s where s.id = p_id and s.ended_at is null
+                   and (s.owner_id = auth.uid() or exists (select 1 from public.ride_positions p where p.session_id = s.id and p.user_id = auth.uid() and p.is_admin)))
+    then raise exception 'Solo un administrador puede marcar la parada del grupo'; end if;
+  if p_why is null then update public.ride_sessions set stop = null where id = p_id; return; end if;
+  if p_why not in ('desayuno', 'comida', 'mirador', 'descanso', 'gasolina', 'otra') then raise exception 'Parada no válida'; end if;
+  select coalesce(nullif(btrim(name), ''), 'El organizador') into nm from public.profiles where id = auth.uid();
+  update public.ride_sessions set stop = jsonb_build_object('why', p_why, 'at', (extract(epoch from now()) * 1000)::bigint, 'by', coalesce(nm, 'El organizador'), 'uid', auth.uid()) where id = p_id;
+end $$;
+revoke all on function public.ride_stop(uuid, text) from public, anon;
+grant execute on function public.ride_stop(uuid, text) to authenticated;
+do $$
+declare d text; a text;
+begin
+  d := pg_get_functiondef('public.ride_sync(uuid,double precision,double precision,real,real,boolean,boolean)'::regprocedure);
+  a := '''entry'', s.entry,';
+  if position('''stop'', s.stop' in d) = 0 and position(a in d) > 0 then d := replace(d, a, a || ' ''stop'', s.stop,'); execute d; end if;
+end $$;

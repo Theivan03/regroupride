@@ -792,3 +792,18 @@ body.as-rec .nav-banner:not([hidden])~.map-ctrls,body.as-rec .nav-banner:not([hi
 /* recién entrado y antes del recorrido: no se puede tocar la app (las hojas y los permisos van por encima) */
 body.rg-tourwait::after{content:"";position:fixed;inset:0;z-index:2900}
 .rg-tour-bub p b{font-weight:800}
+
+/* 0.62.0 — paradas: botón entre Avisar y Gasolina, aviso «En parada» y marcadores en el resumen */
+.as-ride-btns{gap:8px}
+.as-ride-btns button{padding:0 14px;font-size:18px}
+.as-parada{background:var(--superficie);color:var(--texto)}
+.as-parada.on{background:var(--accion);color:var(--sobre-accion,#15140F)}
+.as-stop-pill{appearance:none;border:0;margin:0 16px 8px;padding:10px 14px;border-radius:14px;background:var(--tinta);color:var(--sobre-tinta);box-shadow:var(--sombra-mapa);display:flex;align-items:center;gap:10px;text-align:left;pointer-events:auto;width:calc(100% - 32px)}
+.as-stop-pill svg{width:24px;height:24px;flex:none;color:var(--accion)}
+.as-stop-pill span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.as-stop-pill b{font:700 18px/1.1 var(--font-titulo);letter-spacing:.03em;text-transform:uppercase}
+.as-stop-pill small{font:600 13px/1.2 var(--font-texto);opacity:.8}
+.as-why{margin:4px 0}
+.stop-marker{width:28px;height:28px;border-radius:50%;background:var(--tinta);color:var(--accion);border:2px solid #fff;display:grid;place-items:center;box-shadow:var(--sombra-mapa)}
+.stop-marker svg{width:14px;height:14px}
+#detailStops{margin-top:12px}

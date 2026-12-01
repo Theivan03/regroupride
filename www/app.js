@@ -3,7 +3,7 @@
    rutas · detalle y reproducción · estadísticas · garaje · ajustes · simulación. */
 (function () {
   'use strict';
-  var APP_VERSION = '0.61.5';
+  var APP_VERSION = '0.62.0';
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
   var clamp = function (x, lo, hi) { return Math.max(lo, Math.min(hi, x)); };
@@ -23,10 +23,10 @@
     set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
     del: function (k) { try { localStorage.removeItem(k); } catch (e) {} }
   };
-  var settings = Object.assign({ invert: false, vMin: 15, minPeak: 10, theme: 'auto', gyroGain: 1, gyroGainSrc: 'web', voice: false, autoPause: false, autoStart: false, follow: true, headingUp: false, colorMode: 'lean' }, LS.get('inclina.settings', {}));
+  var settings = Object.assign({ invert: false, vMin: 15, minPeak: 10, theme: 'auto', gyroGain: 1, gyroGainSrc: 'web', voice: false, autoStart: false, follow: true, headingUp: false, colorMode: 'lean' }, LS.get('inclina.settings', {}));
   // La voz y la pausa automática vienen apagadas. En las instalaciones anteriores venían encendidas: se apagan una vez
   // (quien las quiera las vuelve a encender en Ajustes y ya se quedan así).
-  if (!settings.defaultsOff) { settings.voice = false; settings.autoPause = false; settings.defaultsOff = 1; LS.set('inclina.settings', settings); }
+  if (!settings.defaultsOff) { settings.voice = false; settings.defaultsOff = 1; LS.set('inclina.settings', settings); }
   var MOTION_SRC = Platform.hasNativeMotion() ? 'native' : 'web';
   if (settings.gyroGainSrc !== MOTION_SRC) { settings.gyroGain = 1; settings.gyroGainSrc = MOTION_SRC; }
   var calib = LS.get('inclina.calib', null);
@@ -498,8 +498,8 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
   }
 
   /* ---------- grabación ---------- */
-  var rec = null, recTick = null, lastSave = 0, demoTimer = null, pausedSince = null;
-  function newRec() { var principal = vehicles.filter(function (v) { return v.principal; })[0]; return { id: Date.now(), start: Date.now(), end: null, name: '', maxL: 0, maxR: 0, vMax: 0, dist: 0, movingS: 0, corners: [], points: [], vehicleId: principal ? principal.id : null, favorite: false, stars: 0, note: '' }; }
+  var rec = null, recTick = null, lastSave = 0, demoTimer = null;
+  function newRec() { var principal = vehicles.filter(function (v) { return v.principal; })[0]; return { id: Date.now(), start: Date.now(), end: null, name: '', maxL: 0, maxR: 0, vMax: 0, dist: 0, movingS: 0, corners: [], points: [], stops: [], stop: null, vehicleId: principal ? principal.id : null, favorite: false, stars: 0, note: '' }; }
   // En una ruta, la inclinación solo cuenta (máximas, «última», curvas) cuando la moto rueda y su vertical ya se ha
   // medido en marcha. Así no se cuela lo de parado: levantarla de la pata de cabra, colocar el móvil en el soporte,
   // o un cero provisional tomado en cuesta. Sin GPS (denegado o no disponible) no se puede saber: cuenta todo, como antes.
@@ -525,15 +525,15 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
   }
   function recFix(fix, prev) {
     var moving = fix.v != null ? fix.v > 0.8 : (prev ? Geo.dist(prev.lat, prev.lon, fix.lat, fix.lon) / Math.max(0.5, (fix.ts - prev.ts) / 1000) > 0.8 : false);
-    if (settings.autoPause) { if (!moving) { if (pausedSince == null) pausedSince = fix.ts; } else pausedSince = null; }
-    var paused = settings.autoPause && pausedSince != null && fix.ts - pausedSince > 20000;
+    recStops(fix);
+    var paused = !!rec.stop;
     var lean = est.state.ready ? (live.leanMaxSinceFix > 3 ? (live.phi < 0 ? -live.leanMaxSinceFix : live.leanMaxSinceFix) : live.phi) : null;
     if (lean != null) lean = Math.round(lean * 10) / 10;
     live.leanMaxSinceFix = 0;
     var pt = [fix.ts, +fix.lat.toFixed(6), +fix.lon.toFixed(6), fix.alt == null ? null : Math.round(fix.alt), fix.v == null ? null : Math.round(fix.v * 100) / 100, Math.round(fix.acc || 0), lean];
     if (paused && rec.points.length) { var lp = rec.points[rec.points.length - 1]; if (Geo.dist(lp[1], lp[2], fix.lat, fix.lon) < 15) return; }
     rec.points.push(pt);
-    if (prev && fix.acc <= 40 && moving) {
+    if (prev && fix.acc <= 40 && moving && !paused) {      // en una parada, pasear con el móvil encima no suma kilómetros ni tiempo en marcha
       var seg = Geo.dist(prev.lat, prev.lon, fix.lat, fix.lon), dt = (fix.ts - prev.ts) / 1000;
       if (seg < 2000 && dt > 0 && dt < 120) { rec.dist += seg / 1000; rec.movingS += dt; if (fix.v != null && fix.v * 3.6 > rec.vMax && fix.v < 120) rec.vMax = fix.v * 3.6; }
       liveFeatures.push({ type: 'Feature', properties: { color: Geo.leanColor(lean || 0) }, geometry: { type: 'LineString', coordinates: [[prev.lon, prev.lat], [fix.lon, fix.lat]] } });
@@ -542,12 +542,47 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
     rec.paused = paused;
     if (performance.now() - lastSave > 10000) persistRec();
   }
+  /* ---- Paradas (desayuno, comida, mirador, descanso…). El tiempo parado nunca cuenta para la velocidad media ni para el
+     «tiempo en marcha»; la parada además lo deja apuntado en la ruta: dónde, cuánto y por qué. Se marca con el botón «Parada»
+     o sola, al llevar 5 minutos quieto. Se reanuda sola al volver a rodar. ---- */
+  var STOP_WHY = { desayuno: 'Desayuno', comida: 'Comida', mirador: 'Mirador', descanso: 'Descanso', gasolina: 'Gasolina', otra: 'Parada' };
+  function stopEvent() { try { document.dispatchEvent(new CustomEvent('rg:stop', { detail: rec ? rec.stop : null })); } catch (e) {} }
+  function beginStop(why, o) {
+    if (!rec || rec.trip) return false; o = o || {};
+    var f = o.at || lastFix || {}, st = { t0: o.at ? o.at.ts : Date.now(), lat: f.lat == null ? null : +(+f.lat).toFixed(5), lon: f.lon == null ? null : +(+f.lon).toFixed(5), why: STOP_WHY[why] ? why : '', auto: !!o.auto, group: !!o.group };
+    if (rec.stop) { if (why && STOP_WHY[why]) { rec.stop.why = why; rec.stop.auto = false; if (o.group) rec.stop.group = true; stopEvent(); } return true; }   // ya estaba parado: solo se le pone el motivo
+    rec.stop = st; rec.pendingStop = null; rec.still = null; stopEvent(); persistRec(); render(); return true;
+  }
+  function endStop(ts) {
+    if (!rec || !rec.stop) return;
+    var st = rec.stop; rec.stop = null; rec.still = null;
+    st.t1 = ts || Date.now(); delete st.fast;
+    if (st.t1 - st.t0 >= 30000) rec.stops.push(st);      // un toque por error no deja una parada de segundos
+    stopEvent(); persistRec(); render();
+  }
+  function recStops(fix) {
+    var st = rec.stop;
+    if (st) {            // en parada: se reanuda sola al volver a rodar (andando con el móvil no se llega a 20 km/h)
+      if (fix.v != null && fix.v > 5.5) st.fast = (st.fast || 0) + 1; else st.fast = 0;
+      var away = st.lat == null ? 0 : Geo.dist(st.lat, st.lon, fix.lat, fix.lon);
+      if (st.fast >= 2 || away > (fix.v == null ? 150 : 300)) endStop(fix.ts);
+      return;
+    }
+    if (rec.trip) return;
+    var a = rec.still;
+    if (!a || Geo.dist(a.lat, a.lon, fix.lat, fix.lon) > 40) { rec.still = { ts: fix.ts, lat: fix.lat, lon: fix.lon }; return; }
+    var p = rec.pendingStop;      // el grupo ha parado mientras yo aún rodaba: empieza en cuanto me detengo
+    if (p && Date.now() > p.until) p = rec.pendingStop = null;
+    if (p && fix.ts - a.ts > 15000) beginStop(p.why, { at: a, group: true });
+    else if (fix.ts - a.ts > 5 * 60000) beginStop('', { at: a, auto: true });
+  }
   function persistRec() { lastSave = performance.now(); var meta = recMeta(rec); meta.saved = Date.now(); meta.inProgress = true; DB.putRide(meta).then(function () { return DB.putTrack(rec.id, rec.points); }).catch(function () {}); }
   function recMeta(r) {
     var pts = r.points || [];
     return { id: r.id, start: r.start, end: r.end, name: r.name || '', maxL: Math.round(r.maxL * 10) / 10, maxR: Math.round(r.maxR * 10) / 10, vMax: Math.round(r.vMax), dist: Math.round(r.dist * 100) / 100, movingS: Math.round(r.movingS),
       corners: r.corners.map(function (c) { var o = {}; for (var k in c) o[k] = c[k]; return o; }), vehicleId: r.vehicleId || null, favorite: !!r.favorite, stars: r.stars || 0, note: r.note || '',
-      trip: !!r.trip, hasTrack: pts.length > 1, hasLean: est.state.ready, nPoints: pts.length, cells: pts.length > 1 ? Achievements.cellsOf(pts) : [], thumb: pts.length > 1 ? Geo.simplify(pts, 25).slice(0, 400).map(function (p) { return [p[1], p[2]]; }) : null, recovered: !!r.recovered, demo: !!r.demo, imported: !!r.imported, weather: r.weather || null };
+      trip: !!r.trip, hasTrack: pts.length > 1, hasLean: est.state.ready, nPoints: pts.length, cells: pts.length > 1 ? Achievements.cellsOf(pts) : [], thumb: pts.length > 1 ? Geo.simplify(pts, 25).slice(0, 400).map(function (p) { return [p[1], p[2]]; }) : null, recovered: !!r.recovered, demo: !!r.demo, imported: !!r.imported, weather: r.weather || null,
+      stops: (r.stops || []).concat(r.stop ? [r.stop] : []).map(function (x) { return { t0: x.t0, t1: x.t1 || null, lat: x.lat, lon: x.lon, why: x.why || '', auto: !!x.auto }; }) };
   }
   // trip = «trayecto»: un desplazamiento corto (ir a un recado). Mide lo mismo, pero no guarda por dónde has pasado.
   function startRide(auto, trip) {
@@ -556,7 +591,7 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
       if (r !== 'ok' && !sens.demo) toast('Sin acceso a los sensores: se grabará la ruta sin inclinación.', 'warn');
       if (!sens.demo) startGps('bg');
       Platform.keepAwake(settings.keepAwake !== false);
-      resetLast(); rec = newRec(); if (trip) rec.trip = true; if (sens.demo) rec.demo = true; if (wx.data && Date.now() - wx.at < 30 * 60000) rec.weather = wx.data; det.setOptions({ minPeak: settings.minPeak }); liveFeatures = []; drawLiveTrack(true); pausedSince = null; lastSave = performance.now();
+      resetLast(); rec = newRec(); if (trip) rec.trip = true; if (sens.demo) rec.demo = true; if (wx.data && Date.now() - wx.at < 30 * 60000) rec.weather = wx.data; det.setOptions({ minPeak: settings.minPeak }); liveFeatures = []; drawLiveTrack(true); lastSave = performance.now();
       LS.set('inclina.recording', rec.id);
       recTick = setInterval(render, 1000);
       setFollow(true);
@@ -569,7 +604,8 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
     if (!rec) return;
     var c = det.flush(performance.now()); if (c) addCorner(c);
     rec.end = Date.now();
-    var done = rec; rec = null;
+    if (rec.stop) endStop(Date.now());
+    var done = rec; rec = null; stopEvent();
     if (window.RGNav) RGNav.sync();
     if (recTick) clearInterval(recTick); recTick = null;
     LS.del('inclina.recording');
@@ -620,7 +656,7 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
   // (avisos en ruta, novedades, fotógrafos cerca). Las confirmaciones de «hecho» o «guardado» ya no salen: se ve en pantalla.
   // De los avisos verdes solo salen los que cuentan algo que no se ve en pantalla: lo que hay que hacer a continuación, lo que llega
   // de otra persona y la confirmación de un SOS, una avería o una petición de gasolina. Lo demás («guardado», «borrado»…) no sale.
-  var TOAST_KEEP = /Confirma el correo|enviado un correo|Solicitud enviada|Aviso enviado: |Aviso cancelado|se encarga del aviso|ha cancelado el aviso|ha visto tu aviso|ha iniciado la ruta|está a \d+ km|Nuevo evento: |Nueva salida: |Avisos: |Info: |descargado\. Cierra|solo se mide tiempo/;
+  var TOAST_KEEP = /Confirma el correo|enviado un correo|Solicitud enviada|Aviso enviado: |Aviso cancelado|se encarga del aviso|ha cancelado el aviso|ha visto tu aviso|ha iniciado la ruta|está a \d+ km|Nuevo evento: |Nueva salida: |Avisos: |Info: |descargado\. Cierra|solo se mide tiempo|Parada del grupo|El grupo sigue/;
   function toast(msg, kind) { if (kind === 'ok' && !TOAST_KEEP.test(String(msg))) return; var n = $('#toast'); n.textContent = msg; n.className = 'toast notice' + (kind ? ' ' + kind : ''); n.hidden = false; if (toastTimer) clearTimeout(toastTimer); toastTimer = setTimeout(function () { n.hidden = true; }, kind === 'bad' ? 9000 : 5000); }
   function hideNotice() { $('#notice').hidden = true; }
   function render() {
@@ -634,9 +670,9 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
       gaugeMini(phi, mL, mR, live.lastL, live.lastR);
       setText('#hudSpeed', speedTxt); setText('#hudMaxL', Math.round(mL) + '°'); setText('#hudMaxR', Math.round(mR) + '°');
       setText('#hudLastL', live.lastL ? Math.round(live.lastL) + '°' : '—'); setText('#hudLastR', live.lastR ? Math.round(live.lastR) + '°' : '—');
-      setHTML('#hudMeta', '<b>' + fmtKm(rec.dist) + '</b> · ' + rec.corners.length + (rec.corners.length === 1 ? ' curva' : ' curvas') + (rec.paused ? ' · <span class="pause">en pausa</span>' : ''));
-      setText('#rideTimer', fmtTime(Date.now() - rec.start)); setText('#hudTime', fmtTime(Date.now() - rec.start)); setText('#asKm', fmtKm(rec.dist).replace(' km', ''));
-      setHTML('#hudLine', fmtKm(rec.dist) + (rec.trip ? ' · trayecto' : ' · ' + rec.corners.length + (rec.corners.length === 1 ? ' curva' : ' curvas')) + (rec.paused ? ' · <span class="pause">en pausa</span>' : ''));
+      setHTML('#hudMeta', '<b>' + fmtKm(rec.dist) + '</b> · ' + rec.corners.length + (rec.corners.length === 1 ? ' curva' : ' curvas') + (rec.paused ? ' · <span class="pause">en parada</span>' : ''));
+      setText('#rideTimer', fmtTime(rec.movingS * 1000)); setText('#hudTime', fmtTime(rec.movingS * 1000));      // el reloj cuenta el tiempo en marcha: parado no corre setText('#asKm', fmtKm(rec.dist).replace(' km', ''));
+      setHTML('#hudLine', fmtKm(rec.dist) + (rec.trip ? ' · trayecto' : ' · ' + rec.corners.length + (rec.corners.length === 1 ? ' curva' : ' curvas')) + (rec.paused ? ' · <span class="pause">en parada</span>' : ''));
     }
     $('#rideTimer').hidden = true; $('#rideTimer').className = 'timer cifra' + (rec ? ' on' : '');
     $('#hudCard').hidden = !rec; $('#idleCard').hidden = !!rec || planMode || parkOpen;
@@ -802,7 +838,9 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
       row('Distancia', fmtKm(r.dist).replace(' km', '') + u('km')) + row('Velocidad máxima', (r.vMax || 0) + u('km/h')) +
       row('Máxima izquierda', Math.round(r.maxL) + '°' + u('izq'), 'l') + row('Máxima derecha', Math.round(r.maxR) + '°' + u('dcha'), 'r') +
       row('Velocidad media', (r.movingS ? Math.round(r.dist / (r.movingS / 3600)) : 0) + u('km/h')) + row('Tiempo en marcha', r.movingS ? fmtClockS(r.movingS * 1000) : '—') +
-      (r.altMax != null ? row('Altitud máxima', Math.round(r.altMax) + u('m')) : '') + (r.climb != null ? row('Desnivel', Math.round(r.climb) + u('m')) : '');
+      (r.altMax != null ? row('Altitud máxima', Math.round(r.altMax) + u('m')) : '') + (r.climb != null ? row('Desnivel', Math.round(r.climb) + u('m')) : '') +
+      (r.end ? row('Tiempo total', fmtClockS(r.end - r.start)) : '') + ((r.stops || []).length ? row('Paradas', r.stops.length + u(fmtDur(r.stops.reduce(function (s, x) { return s + ((x.t1 || x.t0) - x.t0); }, 0)))) : '');
+    var sl = $('#detailStops'); if (sl) { sl.hidden = !(r.stops || []).length; sl.innerHTML = (r.stops || []).length ? '<span class="label">Paradas</span><div class="as-rows">' + r.stops.map(function (x) { return '<div class="as-row"><span class="as-ico"><svg><use href="#i-pause"/></svg></span><span><b>' + (STOP_WHY[x.why] || 'Parada') + '</b><small>' + new Date(x.t0).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + ' · ' + fmtDur((x.t1 || x.t0) - x.t0) + (x.auto ? ' · detectada sola' : '') + '</small></span></div>'; }).join('') + '</div>' : ''; }
     var wl = $('#detailWx'); wl.hidden = !r.weather; if (r.weather) wl.innerHTML = '<span><svg style="width:18px;height:18px;vertical-align:-4px;margin-right:4px"><use href="#i-weather"/></svg>Al salir: <b>' + esc(wxText(r.weather)) + '</b></span>';
     renderCornersTable(r);
     renderStars(r); $('#noteText').value = r.note || '';
@@ -822,6 +860,7 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
       return ensureDetailMap().then(function () {
         if (!dmap || detailId !== r.id) return;
         dmap.resize(); drawDetailTrack();
+        (r.stops || []).forEach(function (x) { if (x.lat == null) return; var e3 = document.createElement('div'); e3.className = 'stop-marker'; e3.title = (STOP_WHY[x.why] || 'Parada') + ' · ' + fmtDur((x.t1 || x.t0) - x.t0); e3.innerHTML = '<svg><use href="#i-pause"/></svg>'; cornerMarkers.push(new maplibregl.Marker({ element: e3 }).setLngLat([x.lon, x.lat]).addTo(dmap)); });
         if (detailTrack.length > 1) { var b = Geo.bounds(detailTrack); dmap.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 36, duration: 0, maxZoom: 16 }); replayMarker.setLngLat([detailTrack[0][2], detailTrack[0][1]]).addTo(dmap); }
         r.corners.forEach(function (c, i) {
           if (c.lat == null) return;
@@ -1245,7 +1284,7 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
   /* ---------- ajustes ---------- */
   function renderSettings() {
     $('#setAwake').checked = settings.keepAwake !== false;
-    $('#setVoice').checked = !!settings.voice; $('#setAutoPause').checked = !!settings.autoPause; $('#setAutoStart').checked = !!settings.autoStart; $('#setInvert').checked = !!settings.invert;
+    $('#setVoice').checked = !!settings.voice; $('#setAutoStart').checked = !!settings.autoStart; $('#setInvert').checked = !!settings.invert;
     $('#vminVal').innerHTML = settings.vMin + '<small>km/h</small>'; $('#peakVal').textContent = settings.minPeak + '°';
     $$('#themeSeg button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.theme === settings.theme)); });
     $('#versionLine').textContent = 'ReGroupRide v' + APP_VERSION + (Platform.native ? ' · app' : ' · web');
@@ -1254,7 +1293,6 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
   }
   function applySettings() { saveSettings(); est.setInvert(settings.invert); det.setOptions({ minPeak: settings.minPeak }); applyTheme(); renderSettings(); }
   $('#setVoice').addEventListener('change', function (e) { settings.voice = e.target.checked; applySettings(); if (settings.voice) { Platform.speak('Voz activada'); setFlag('voice'); } });
-  $('#setAutoPause').addEventListener('change', function (e) { settings.autoPause = e.target.checked; applySettings(); });
   $('#setAwake').addEventListener('change', function (e) { settings.keepAwake = e.target.checked; applySettings(); if (rec) Platform.keepAwake(e.target.checked); });
   $('#setAutoStart').addEventListener('change', function (e) { settings.autoStart = e.target.checked; applySettings(); });
   $('#setInvert').addEventListener('change', function (e) { settings.invert = e.target.checked; applySettings(); });
@@ -1360,6 +1398,13 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
       if (i >= 0) plans[i] = p; else plans.unshift(p);
       return savePlans().then(function () { syncSoon(); if (planMode) exitPlanMode(); showView('map'); followPlan(p, true); });
     },
+    // paradas: stopBegin('desayuno'|'comida'|'mirador'|'descanso'|'gasolina'|'otra', {group}) · stopEnd() · stopNow() → la parada en curso o null
+    stopBegin: function (why, o) {
+      o = o || {};
+      if (o.group && rec && !rec.stop && lastFix && lastFix.v != null && lastFix.v > 2) { rec.pendingStop = { why: why, until: Date.now() + 20 * 60000 }; return true; }   // aún ruedo: empezará al detenerme
+      return beginStop(why, o);
+    },
+    stopEnd: function () { if (rec) rec.pendingStop = null; endStop(Date.now()); }, stopNow: function () { return rec ? rec.stop : null; }, stopWhy: STOP_WHY,
     dropGroupPlan: function () { DB.del('groupPlan').then(function () {}, function () {}); if (activePlan && activePlan.groupId && !rec) followPlan(null, false); },
     setWaypoints: function (pts, name) {
       if (!planMode) enterPlanMode(); if (!planMode) return false;
