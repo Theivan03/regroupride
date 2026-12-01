@@ -13,7 +13,8 @@
     { k: 'climb', es: 'Desnivel', en: 'Climb', on: false },
     { k: 'avg', es: 'Velocidad media', en: 'Average speed', on: false },
     { k: 'vmax', es: 'Velocidad máxima', en: 'Top speed', on: false },
-    { k: 'lean', es: 'Inclinación máxima', en: 'Max lean', on: false }
+    { k: 'lean', es: 'Inclinación máxima', en: 'Max lean', on: false },
+    { k: 'g', es: 'G en curva', en: 'Cornering G', on: false }
   ];
   function prefs() { try { return JSON.parse(localStorage.getItem('rg.share') || 'null') || {}; } catch (e) { return {}; } }
   function save(p) { try { localStorage.setItem('rg.share', JSON.stringify(p)); } catch (e) {} }
@@ -26,6 +27,7 @@
     if (k === 'avg') return secs > 60 && r.dist ? [String(Math.round(r.dist / (secs / 3600) / (MI ? 1.609344 : 1))), MI ? 'mph' : 'km/h'] : null;
     if (k === 'vmax') return r.vMax ? [String(Math.round(r.vMax / (MI ? 1.609344 : 1))), MI ? 'mph' : 'km/h'] : null;
     if (k === 'lean') { var l = Math.max(Math.abs(r.maxL || 0), Math.abs(r.maxR || 0)); return l >= 1 ? [String(Math.round(l)), '°'] : null; }
+    if (k === 'g') { var lg = Math.tan(Math.min(65, Math.max(Math.abs(r.maxL || 0), Math.abs(r.maxR || 0))) * Math.PI / 180); return lg >= 0.05 ? [num(lg, 2), 'G'] : null; }
     return null;
   }
   function loadImg(src) { return new Promise(function (res) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { res(null); }; im.src = src; }); }
@@ -40,12 +42,19 @@
       var logo = res[1], PAD = 84, LIME = '#D9F21C', FG = '#F4F1FA', FG2 = '#A9A3B8';
       var bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#17141F'); bg.addColorStop(0.55, '#0F0F12'); bg.addColorStop(1, '#0B0B0D'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
       // cabecera: marca
-      var y = story ? 170 : 96;
-      if (logo) { g.save(); g.beginPath(); var s = 64, rx = 14; g.moveTo(PAD + rx, y - s + 12); g.arcTo(PAD + s, y - s + 12, PAD + s, y + 12, rx); g.arcTo(PAD + s, y + 12, PAD, y + 12, rx); g.arcTo(PAD, y + 12, PAD, y - s + 12, rx); g.arcTo(PAD, y - s + 12, PAD + s, y - s + 12, rx); g.closePath(); g.clip(); g.drawImage(logo, PAD, y - s + 12, s, s); g.restore(); }
-      g.fillStyle = FG; g.font = '700 44px ' + HEAD; g.textBaseline = 'alphabetic'; g.fillText('REGROUPRIDE', PAD + (logo ? 84 : 0), y);
+      // La marca manda: símbolo y nombre grandes arriba, y otra vez abajo. En historia se deja libre la franja que tapa Instagram.
+      var brand = function (x, yb, sz, centre) {
+        var ls = Math.round(sz * 1.36), gap = Math.round(sz * 0.36); g.font = '700 ' + sz + 'px ' + HEAD; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+        var w1 = g.measureText('REGROUP').width, w2 = g.measureText('RIDE').width, tot = (logo ? ls + gap : 0) + w1 + w2;
+        if (centre) x = x - tot / 2;
+        if (logo) { var ty = yb - ls + Math.round(sz * 0.2), rx = Math.round(ls * 0.22); g.save(); g.beginPath(); g.moveTo(x + rx, ty); g.arcTo(x + ls, ty, x + ls, ty + ls, rx); g.arcTo(x + ls, ty + ls, x, ty + ls, rx); g.arcTo(x, ty + ls, x, ty, rx); g.arcTo(x, ty, x + ls, ty, rx); g.closePath(); g.clip(); g.drawImage(logo, x, ty, ls, ls); g.restore(); x += ls + gap; }
+        g.fillStyle = FG; g.fillText('REGROUP', x, yb); g.fillStyle = LIME; g.fillText('RIDE', x + w1, yb);
+      };
+      var y = story ? 318 : 124;
+      brand(PAD, y, story ? 84 : 66);
       // título y fecha
       var d = new Date(r.start), date = d.toLocaleDateString(EN ? 'en-GB' : 'es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-      y += story ? 150 : 110;
+      y += story ? 160 : 112;
       var name = String(title || '').toUpperCase(), size = fit(g, name, W - 2 * PAD, story ? 104 : 84, HEAD);
       // si no cabe en una línea ni reduciendo, a dos
       g.font = '700 ' + size + 'px ' + HEAD; var lines = [name];
@@ -55,7 +64,7 @@
       g.fillStyle = FG2; g.font = '600 34px ' + TXT; g.fillText(date.charAt(0).toUpperCase() + date.slice(1), PAD, y);
       // cifras elegidas (abajo)
       var vals = FIELDS.filter(function (f) { return on[f.k]; }).map(function (f) { var v = value(f.k, r); return v ? { label: T(f.es, f.en).toUpperCase(), v: v[0], u: v[1] } : null; }).filter(Boolean);
-      var cols = vals.length <= 3 ? Math.max(1, vals.length) : (vals.length === 4 ? 2 : 3), rows = Math.ceil(vals.length / cols), rowH = story ? 190 : 150, foot = story ? 150 : 84;
+      var cols = vals.length <= 3 ? Math.max(1, vals.length) : (vals.length === 4 ? 2 : 3), rows = Math.ceil(vals.length / cols), rowH = story ? 190 : 150, foot = story ? 330 : 150;
       var statsTop = H - foot - rows * rowH;
       // trazado, en el hueco que queda
       var box = { x: PAD, y: y + 60, w: W - 2 * PAD, h: statsTop - (y + 60) - (vals.length ? 70 : 20) };
@@ -86,7 +95,9 @@
           g.fillStyle = FG2; g.font = '700 ' + Math.round(big * 0.36) + 'px ' + HEAD; g.fillText(v.u, cx + bw + 12, cy + 20 + big);
         });
       }
-      g.fillStyle = FG2; g.font = '600 28px ' + TXT; g.textAlign = 'center'; g.fillText(T('Hecha con ReGroupRide', 'Made with ReGroupRide'), W / 2, H - (story ? 70 : 34)); g.textAlign = 'left';
+      var fy = H - (story ? 196 : 44);
+      g.fillStyle = FG2; g.font = '700 ' + (story ? 26 : 22) + 'px ' + HEAD; g.textAlign = 'center'; g.fillText(T('G R A B A D A   C O N', 'R E C O R D E D   W I T H'), W / 2, fy - (story ? 78 : 62));
+      brand(W / 2, fy, story ? 56 : 44, true); g.textAlign = 'left';
       return c.toDataURL('image/png');
     });
   }

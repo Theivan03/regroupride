@@ -3,7 +3,7 @@
    rutas · detalle y reproducción · estadísticas · garaje · ajustes · simulación. */
 (function () {
   'use strict';
-  var APP_VERSION = '0.62.1';
+  var APP_VERSION = '0.63.0';
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
   var clamp = function (x, lo, hi) { return Math.max(lo, Math.min(hi, x)); };
@@ -100,7 +100,7 @@
   est.setOnFrame(function (f) { if (sens.demo) return; var first = !calib; calib = { up: f.up, bias: f.bias, at: Date.now(), kind: f.kind }; LS.set('inclina.calib', calib); if (first) hideNotice(); });
   var sens = { gyro: false, lastMotion: 0, lastGps: 0, speedKmh: null, speedMs: null, heading: null, gpsAcc: null, listening: false, nativeStop: null, gpsError: null, demo: false, rate: 0, src: MOTION_SRC, fix: null };
   var lastMotionT = null, rateCount = 0, rateT0 = 0, lastNativeTs = null;
-  var live = { phi: 0, source: 'gyro', leanMaxSinceFix: 0, lastL: 0, lastR: 0, curSide: 0, curPeak: 0 };
+  var live = { phi: 0, source: 'gyro', gEma: null, gMaxSinceFix: 0, leanMaxSinceFix: 0, lastL: 0, lastR: 0, curSide: 0, curPeak: 0 };
   // "Última": pico de la curva en curso o de la última acabada, por lado. Empieza a 6°, acaba por debajo de 3°.
   function trackLast(phi) {
     var a = Math.abs(phi), side = phi < 0 ? -1 : 1;
@@ -116,6 +116,11 @@
     var dt = dtOverride != null ? dtOverride : (lastMotionT == null ? 0 : (now - lastMotionT) / 1000);
     lastMotionT = now; sens.lastMotion = now; sens.gyro = !!rot;
     rateCount++; if (now - rateT0 > 1000) { sens.rate = rateCount * 1000 / (now - rateT0); rateCount = 0; rateT0 = now; }
+    if (acc && dt > 0 && dt < 0.5) {
+      var gm = Math.sqrt(acc[0] * acc[0] + acc[1] * acc[1] + acc[2] * acc[2]) / 9.80665, k = Math.min(1, dt / 0.5);
+      live.gEma = live.gEma == null ? gm : live.gEma + (gm - live.gEma) * k;
+      if (live.gEma > live.gMaxSinceFix) live.gMaxSinceFix = live.gEma;
+    }
     var s = est.update(acc, rot, dt, now);
     live.phi = s.phi; live.source = s.source;
     if (s.ready) trackLast(!rec || leanCounts(now) ? s.phi : 0);
@@ -523,6 +528,26 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
     rec.corners.push(corner);
     if (settings.voice && Platform.canSpeak() && !sens.demo) Platform.speak(String(Math.round(c.peak)));
   }
+  /* Fuerza G. Tres medidas distintas:
+     - en curva: sale de la inclinación (tan del ángulo) y se calcula al mostrar, así vale también para rutas antiguas;
+     - frenada y aceleración: cambio de velocidad GPS en una ventana de ~2 s (descarta saltos imposibles);
+     - máxima medida: módulo del acelerómetro suavizado, solo en marcha (parado, mover el móvil con la mano no cuenta). */
+  function recG(fix, paused) {
+    var gm = live.gMaxSinceFix; live.gMaxSinceFix = live.gEma || 0;
+    var ok = !paused && fix.v != null && fix.v < 120 && (fix.acc || 99) <= 25;
+    if (!ok) { rec.gBuf = []; return; }
+    if (fix.v > 4.2 && gm > (rec.gMax || 0) && gm < 4) rec.gMax = gm;
+    var b = rec.gBuf || (rec.gBuf = []); b.push([fix.ts, fix.v]);
+    while (b.length && fix.ts - b[0][0] > 3200) b.shift();
+    for (var i = 0; i < b.length - 1; i++) {
+      var dt = (fix.ts - b[i][0]) / 1000; if (dt < 1.6 || dt > 3.2) continue;
+      var a = (fix.v - b[i][1]) / dt / 9.80665;
+      if (Math.abs(a) > 1.5) break;
+      if (a < 0 && -a > (rec.gBrake || 0)) rec.gBrake = -a;
+      if (a > 0 && a > (rec.gAccel || 0)) rec.gAccel = a;
+      break;
+    }
+  }
   function recFix(fix, prev) {
     var moving = fix.v != null ? fix.v > 0.8 : (prev ? Geo.dist(prev.lat, prev.lon, fix.lat, fix.lon) / Math.max(0.5, (fix.ts - prev.ts) / 1000) > 0.8 : false);
     recStops(fix);
@@ -530,6 +555,7 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
     var lean = est.state.ready ? (live.leanMaxSinceFix > 3 ? (live.phi < 0 ? -live.leanMaxSinceFix : live.leanMaxSinceFix) : live.phi) : null;
     if (lean != null) lean = Math.round(lean * 10) / 10;
     live.leanMaxSinceFix = 0;
+    recG(fix, paused);
     var pt = [fix.ts, +fix.lat.toFixed(6), +fix.lon.toFixed(6), fix.alt == null ? null : Math.round(fix.alt), fix.v == null ? null : Math.round(fix.v * 100) / 100, Math.round(fix.acc || 0), lean];
     if (paused && rec.points.length) { var lp = rec.points[rec.points.length - 1]; if (Geo.dist(lp[1], lp[2], fix.lat, fix.lon) < 15) return; }
     rec.points.push(pt);
@@ -581,7 +607,7 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
     var pts = r.points || [];
     return { id: r.id, start: r.start, end: r.end, name: r.name || '', maxL: Math.round(r.maxL * 10) / 10, maxR: Math.round(r.maxR * 10) / 10, vMax: Math.round(r.vMax), dist: Math.round(r.dist * 100) / 100, movingS: Math.round(r.movingS),
       corners: r.corners.map(function (c) { var o = {}; for (var k in c) o[k] = c[k]; return o; }), vehicleId: r.vehicleId || null, favorite: !!r.favorite, stars: r.stars || 0, note: r.note || '',
-      trip: !!r.trip, hasTrack: pts.length > 1, hasLean: est.state.ready, nPoints: pts.length, cells: pts.length > 1 ? Achievements.cellsOf(pts) : [], thumb: pts.length > 1 ? Geo.simplify(pts, 25).slice(0, 400).map(function (p) { return [p[1], p[2]]; }) : null, recovered: !!r.recovered, demo: !!r.demo, imported: !!r.imported, weather: r.weather || null,
+      gMax: r.gMax ? Math.round(r.gMax * 100) / 100 : null, gBrake: r.gBrake ? Math.round(r.gBrake * 100) / 100 : null, gAccel: r.gAccel ? Math.round(r.gAccel * 100) / 100 : null, trip: !!r.trip, hasTrack: pts.length > 1, hasLean: est.state.ready, nPoints: pts.length, cells: pts.length > 1 ? Achievements.cellsOf(pts) : [], thumb: pts.length > 1 ? Geo.simplify(pts, 25).slice(0, 400).map(function (p) { return [p[1], p[2]]; }) : null, recovered: !!r.recovered, demo: !!r.demo, imported: !!r.imported, weather: r.weather || null,
       stops: (r.stops || []).concat(r.stop ? [r.stop] : []).map(function (x) { return { t0: x.t0, t1: x.t1 || null, lat: x.lat, lon: x.lon, why: x.why || '', auto: !!x.auto }; }) };
   }
   // trip = «trayecto»: un desplazamiento corto (ir a un recado). Mide lo mismo, pero no guarda por dónde has pasado.
@@ -828,6 +854,16 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
     if (!dmap || !dmap.getSource('d-track')) return;
     dmap.getSource('d-track').setData(detailTrack.length > 1 ? Geo.segmentsGeoJson(detailTrack, settings.colorMode) : { type: 'FeatureCollection', features: [] });
   }
+  function gOfLean(deg) { return Math.tan(Math.min(65, Math.abs(deg || 0)) * Math.PI / 180); }
+  function gFmt(v) { return (Math.round(v * 100) / 100).toFixed(2).replace('.', ','); }
+  function gRows(r, row, u) {
+    var lat = gOfLean(Math.max(Math.abs(r.maxL || 0), Math.abs(r.maxR || 0))), h = '';
+    if (lat >= 0.05) h += row('G en curva', gFmt(lat) + u('G'));
+    if (r.gBrake >= 0.05) h += row('G de frenada', gFmt(r.gBrake) + u('G'));
+    if (r.gAccel >= 0.05) h += row('G de aceleración', gFmt(r.gAccel) + u('G'));
+    if (r.gMax >= 1.02) h += row('G máxima medida', gFmt(r.gMax) + u('G'));
+    return h;
+  }
   function openDetail(id, fromStop) {
     var r = rides.filter(function (x) { return x.id === id; })[0]; if (!r) return;
     $('#detailPark').hidden = !fromStop;
@@ -838,6 +874,7 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
       row('Distancia', fmtKm(r.dist).replace(' km', '') + u('km')) + row('Velocidad máxima', (r.vMax || 0) + u('km/h')) +
       row('Máxima izquierda', Math.round(r.maxL) + '°' + u('izq'), 'l') + row('Máxima derecha', Math.round(r.maxR) + '°' + u('dcha'), 'r') +
       row('Velocidad media', (r.movingS ? Math.round(r.dist / (r.movingS / 3600)) : 0) + u('km/h')) + row('Tiempo en marcha', r.movingS ? fmtClockS(r.movingS * 1000) : '—') +
+      gRows(r, row, u) +
       (r.altMax != null ? row('Altitud máxima', Math.round(r.altMax) + u('m')) : '') + (r.climb != null ? row('Desnivel', Math.round(r.climb) + u('m')) : '') +
       (r.end ? row('Tiempo total', fmtClockS(r.end - r.start)) : '') + ((r.stops || []).length ? row('Paradas', r.stops.length + u(fmtDur(r.stops.reduce(function (s, x) { return s + ((x.t1 || x.t0) - x.t0); }, 0)))) : '');
     var sl = $('#detailStops'); if (sl) { sl.hidden = !(r.stops || []).length; sl.innerHTML = (r.stops || []).length ? '<span class="label">Paradas</span><div class="as-rows">' + r.stops.map(function (x) { return '<div class="as-row"><span class="as-ico"><svg><use href="#i-pause"/></svg></span><span><b>' + (STOP_WHY[x.why] || 'Parada') + '</b><small>' + new Date(x.t0).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + ' · ' + fmtDur((x.t1 || x.t0) - x.t0) + (x.auto ? ' · detectada sola' : '') + '</small></span></div>'; }).join('') + '</div>' : ''; }
@@ -875,7 +912,7 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
     var tb = $('#detailTable tbody'); tb.innerHTML = '';
     r.corners.forEach(function (c, i) {
       var tr = document.createElement('tr'); tr.dataset.i = i;
-      tr.innerHTML = '<td>' + (i + 1) + '</td><td>' + fmtClock(c.t) + '</td><td><span class="' + (c.side === 'I' ? 'l' : 'r') + '">' + (c.side === 'I' ? 'Izq' : 'Dcha') + '</span></td><td class="n">' + Math.round(c.peak) + '°</td><td class="n">' + (c.v == null ? '—' : c.v) + '</td><td class="n">' + (c.dur || 0).toFixed(1).replace('.', ',') + '</td>';
+      tr.innerHTML = '<td>' + (i + 1) + '</td><td>' + fmtClock(c.t) + '</td><td><span class="' + (c.side === 'I' ? 'l' : 'r') + '">' + (c.side === 'I' ? 'Izq' : 'Dcha') + '</span></td><td class="n">' + Math.round(c.peak) + '°</td><td class="n">' + gFmt(gOfLean(c.peak)) + '</td><td class="n">' + (c.v == null ? '—' : c.v) + '</td><td class="n">' + (c.dur || 0).toFixed(1).replace('.', ',') + '</td>';
       tr.addEventListener('click', function () { selectCorner(i); });
       tb.appendChild(tr);
     });
