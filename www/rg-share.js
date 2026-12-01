@@ -33,14 +33,56 @@
   function loadImg(src) { return new Promise(function (res) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { res(null); }; im.src = src; }); }
   function fit(g, text, maxW, size, font) { while (size > 30) { g.font = '700 ' + size + 'px ' + font; if (g.measureText(text).width <= maxW) break; size -= 4; } return size; }
 
+  /* Mapa de fondo: se pinta un mapa aparte, fuera de la pantalla, encuadrado en el recorrido, y se copia a la imagen.
+     Si no hay mapa (sin conexión, móvil sin WebGL) o tarda más de 7 s, la imagen sale como antes, sin fondo. */
+  var shots = {};
+  function mapShot(key, pts, W, H, box) {
+    if (shots[key]) return shots[key];
+    var p = new Promise(function (res) {
+      if (!window.maplibregl || !window.RGMapStyle || !pts || pts.length < 2) return res(null);
+      var el, m, done = false, timer;
+      var end = function (ok) {
+        if (done) return; done = true; clearTimeout(timer); var out = null;
+        try {
+          if (ok) { var cv = document.createElement('canvas'); cv.width = W; cv.height = H; cv.getContext('2d').drawImage(m.getCanvas(), 0, 0, W, H);
+            var xy = pts.map(function (q) { var o = m.project([q[2], q[1]]); return [o.x * 2, o.y * 2]; }); out = { cv: cv, xy: xy }; }
+        } catch (e) { out = null; }
+        try { if (m) m.remove(); } catch (e) {} try { if (el) el.remove(); } catch (e) {}
+        res(out);
+      };
+      try {
+        var minLa = 90, maxLa = -90, minLo = 180, maxLo = -180;
+        pts.forEach(function (q) { if (q[1] < minLa) minLa = q[1]; if (q[1] > maxLa) maxLa = q[1]; if (q[2] < minLo) minLo = q[2]; if (q[2] > maxLo) maxLo = q[2]; });
+        el = document.createElement('div'); el.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + (W / 2) + 'px;height:' + (H / 2) + 'px;pointer-events:none';
+        document.body.appendChild(el);
+        m = new maplibregl.Map({ container: el, style: window.RGMapStyle(true), interactive: false, attributionControl: false, fadeDuration: 0, pixelRatio: 2, preserveDrawingBuffer: true, canvasContextAttributes: { preserveDrawingBuffer: true },
+          bounds: [[minLo, minLa], [maxLo, maxLa]], fitBoundsOptions: { padding: { top: box.y / 2 + 14, bottom: (H - box.y - box.h) / 2 + 14, left: box.x / 2 + 14, right: (W - box.x - box.w) / 2 + 14 }, maxZoom: 15 },
+          transformRequest: window.RGOffline ? window.RGOffline.transform : undefined });
+        var loaded = false; m.on('error', function () {});
+        m.once('load', function () { loaded = true; m.once('idle', function () { end(true); }); });
+        timer = setTimeout(function () { end(loaded); }, 7000);
+      } catch (e) { end(false); }
+    });
+    shots[key] = p; p.then(function (v) { if (!v) delete shots[key]; });
+    var ks = Object.keys(shots); if (ks.length > 4) delete shots[ks[0]];
+    return p;
+  }
+
   // Dibuja la imagen. story: 1080×1920 (historia); si no, 1080×1080.
   function draw(r, pts, on, story, title) {
     var W = 1080, H = story ? 1920 : 1080, c = document.createElement('canvas'); c.width = W; c.height = H; var g = c.getContext('2d');
     var HEAD = '"Barlow Semi Condensed", "Barlow Condensed", system-ui, sans-serif', TXT = 'Manrope, system-ui, sans-serif';
     var ready = document.fonts && document.fonts.load ? Promise.all([document.fonts.load('700 80px "Barlow Semi Condensed"'), document.fonts.load('600 30px Manrope')]).catch(function () {}) : Promise.resolve();
     return Promise.all([ready, loadImg('simbolo.svg')]).then(function (res) {
+     var paintAll = function (shot, pre) {
       var logo = res[1], PAD = 84, LIME = '#D9F21C', FG = '#F4F1FA', FG2 = '#A9A3B8';
       var bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#17141F'); bg.addColorStop(0.55, '#0F0F12'); bg.addColorStop(1, '#0B0B0D'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+      if (shot) g.drawImage(shot.cv, 0, 0, W, H);
+      if (shot) {
+        g.fillStyle = 'rgba(11,11,13,.30)'; g.fillRect(0, 0, W, H);
+        var v1 = g.createLinearGradient(0, 0, 0, pre.y + 80); v1.addColorStop(0, 'rgba(11,11,13,.96)'); v1.addColorStop(0.72, 'rgba(11,11,13,.82)'); v1.addColorStop(1, 'rgba(11,11,13,0)'); g.fillStyle = v1; g.fillRect(0, 0, W, pre.y + 80);
+        var b0 = pre.y + pre.h - 40, v2 = g.createLinearGradient(0, b0, 0, H); v2.addColorStop(0, 'rgba(11,11,13,0)'); v2.addColorStop(Math.min(0.5, 140 / (H - b0)), 'rgba(11,11,13,.90)'); v2.addColorStop(1, 'rgba(11,11,13,.97)'); g.fillStyle = v2; g.fillRect(0, b0, W, H - b0);
+      }
       // cabecera: marca
       // La marca manda: símbolo y nombre grandes arriba, y otra vez abajo. En historia se deja libre la franja que tapa Instagram.
       var brand = function (x, yb, sz, centre) {
@@ -64,15 +106,19 @@
       g.fillStyle = FG2; g.font = '600 34px ' + TXT; g.fillText(date.charAt(0).toUpperCase() + date.slice(1), PAD, y);
       // cifras elegidas (abajo)
       var vals = FIELDS.filter(function (f) { return on[f.k]; }).map(function (f) { var v = value(f.k, r); return v ? { label: T(f.es, f.en).toUpperCase(), v: v[0], u: v[1] } : null; }).filter(Boolean);
-      var cols = vals.length <= 3 ? Math.max(1, vals.length) : (vals.length === 4 ? 2 : 3), rows = Math.ceil(vals.length / cols), rowH = story ? 190 : 150, foot = story ? 330 : 150;
+      var cols = vals.length <= 3 ? Math.max(1, vals.length) : (vals.length === 4 ? 2 : 3), rows = Math.ceil(vals.length / cols), rowH = story ? 190 : 150, foot = story ? 300 : 116;
       var statsTop = H - foot - rows * rowH;
       // trazado, en el hueco que queda
       var box = { x: PAD, y: y + 60, w: W - 2 * PAD, h: statsTop - (y + 60) - (vals.length ? 70 : 20) };
+      if (shot) {
+        g.fillStyle = 'rgba(244,241,250,.55)'; g.font = '600 20px ' + TXT; g.textAlign = 'right'; g.fillText('© OpenStreetMap · OpenFreeMap', W - PAD, box.y + box.h + 34); g.textAlign = 'left';
+      }
       if (pts && pts.length > 1 && box.h > 120) {
         var sp = window.Geo && Geo.simplify ? Geo.simplify(pts, 8) : pts, minLa = 90, maxLa = -90, minLo = 180, maxLo = -180;
         sp.forEach(function (p) { if (p[1] < minLa) minLa = p[1]; if (p[1] > maxLa) maxLa = p[1]; if (p[2] < minLo) minLo = p[2]; if (p[2] > maxLo) maxLo = p[2]; });
         var cosLat = Math.cos(((minLa + maxLa) / 2) * Math.PI / 180), w = Math.max((maxLo - minLo) * cosLat, 1e-6), h = Math.max(maxLa - minLa, 1e-6), k = Math.min(box.w / w, box.h / h);
         var ox = box.x + (box.w - w * k) / 2, oy = box.y + (box.h - h * k) / 2, X = function (p) { return ox + (p[2] - minLo) * cosLat * k; }, Y = function (p) { return oy + (maxLa - p[1]) * k; };
+        if (shot) { sp = pts.map(function (q, i) { return [i]; }); X = function (p) { return shot.xy[p[0]][0]; }; Y = function (p) { return shot.xy[p[0]][1]; }; }
         var path = function () { g.beginPath(); sp.forEach(function (p, i) { if (i) g.lineTo(X(p), Y(p)); else g.moveTo(X(p), Y(p)); }); };
         g.lineCap = 'round'; g.lineJoin = 'round';
         g.save(); g.shadowColor = 'rgba(217,242,28,.55)'; g.shadowBlur = 36; g.strokeStyle = LIME; g.lineWidth = 10; path(); g.stroke(); g.restore();
@@ -96,9 +142,13 @@
         });
       }
       var fy = H - (story ? 196 : 44);
-      g.fillStyle = FG2; g.font = '700 ' + (story ? 26 : 22) + 'px ' + HEAD; g.textAlign = 'center'; g.fillText(T('G R A B A D A   C O N', 'R E C O R D E D   W I T H'), W / 2, fy - (story ? 78 : 62));
       brand(W / 2, fy, story ? 56 : 44, true); g.textAlign = 'left';
-      return c.toDataURL('image/png');
+      return box;
+     };
+      // primero se mide (título, cifras) para saber qué hueco queda; con eso se pide el mapa y se pinta todo encima
+      var bx = paintAll(null);
+      if (!pts || pts.length < 2 || bx.h <= 120) return c.toDataURL('image/png');
+      return mapShot([r.id, story ? 1 : 0, Math.round(bx.y), Math.round(bx.h)].join('.'), pts, W, H, bx).then(function (shot) { if (shot) paintAll(shot, bx); return c.toDataURL('image/png'); });
     });
   }
 
