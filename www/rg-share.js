@@ -14,7 +14,7 @@
     { k: 'avg', es: 'Velocidad media', en: 'Average speed', on: false },
     { k: 'vmax', es: 'Velocidad máxima', en: 'Top speed', on: false },
     { k: 'lean', es: 'Inclinación máxima', en: 'Max lean', on: false },
-    { k: 'g', es: 'G en curva', en: 'Cornering G', on: false }
+    { k: 'g', es: 'G máxima', en: 'Max G', on: false }
   ];
   function prefs() { try { return JSON.parse(localStorage.getItem('rg.share') || 'null') || {}; } catch (e) { return {}; } }
   function save(p) { try { localStorage.setItem('rg.share', JSON.stringify(p)); } catch (e) {} }
@@ -27,7 +27,7 @@
     if (k === 'avg') return secs > 60 && r.dist ? [String(Math.round(r.dist / (secs / 3600) / (MI ? 1.609344 : 1))), MI ? 'mph' : 'km/h'] : null;
     if (k === 'vmax') return r.vMax ? [String(Math.round(r.vMax / (MI ? 1.609344 : 1))), MI ? 'mph' : 'km/h'] : null;
     if (k === 'lean') { var l = Math.max(Math.abs(r.maxL || 0), Math.abs(r.maxR || 0)); return l >= 1 ? [String(Math.round(l)), '°'] : null; }
-    if (k === 'g') { var lg = Math.tan(Math.min(65, Math.max(Math.abs(r.maxL || 0), Math.abs(r.maxR || 0))) * Math.PI / 180); return lg >= 0.05 ? [num(lg, 2), 'G'] : null; }
+    if (k === 'g') { var lg = Math.tan(Math.min(65, Math.max(Math.abs(r.maxL || 0), Math.abs(r.maxR || 0))) * Math.PI / 180); lg = Math.max(lg, r.gBrake || 0, r.gAccel || 0, r.gMax > 1 ? Math.sqrt(r.gMax * r.gMax - 1) : 0); return lg >= 0.05 ? [num(lg, 2), 'G'] : null; }
     return null;
   }
   function loadImg(src) { return new Promise(function (res) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { res(null); }; im.src = src; }); }

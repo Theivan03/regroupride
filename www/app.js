@@ -3,7 +3,7 @@
    rutas · detalle y reproducción · estadísticas · garaje · ajustes · simulación. */
 (function () {
   'use strict';
-  var APP_VERSION = '0.63.1';
+  var APP_VERSION = '0.63.2';
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
   var clamp = function (x, lo, hi) { return Math.max(lo, Math.min(hi, x)); };
@@ -513,8 +513,22 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
     var v = (sens.lastGps && (now - sens.lastGps) < 30000) ? sens.speedKmh : null;
     return v != null && v >= settings.vMin && (est.state.confirmed || est.state.frameKind === 'manual');
   }
+  /* Tope físico de inclinación: a una velocidad dada, tumbar más exigiría girar en un radio de menos de 4 m (a 15 km/h, 24°;
+     a 20, 38°; desde 30 km/h manda el tope absoluto de 65°). Lo que pasa de ahí no es la moto: es el móvil moviéndose en el soporte
+     o en la mano, y no cuenta ni como máxima ni como curva. */
+  function leanLimit(vKmh) { if (vKmh == null) return 65; var v = vKmh / 3.6; return Math.min(65, Math.atan(v * v / (9.80665 * 4)) * 180 / Math.PI); }
+  function fixLean(r) {
+    if (!r || r.demo || !r.corners) return false;
+    var bad = r.corners.filter(function (c) { return Math.abs(c.peak || 0) > leanLimit(c.v) + 0.5; });
+    if (!bad.length && !(r.maxL > 65) && !(r.maxR > 65)) return false;
+    r.corners = r.corners.filter(function (c) { return bad.indexOf(c) < 0; });
+    var top = function (side) { return r.corners.reduce(function (m, c) { return c.side === side ? Math.max(m, Math.abs(c.peak || 0)) : m; }, 0); };
+    ['I', 'D'].forEach(function (side) { var k = side === 'I' ? 'maxL' : 'maxR', hit = bad.some(function (c) { return c.side === side && Math.abs(c.peak) >= (r[k] || 0) - 0.5; }); if (hit || r[k] > 65) r[k] = top(side); });
+    return true;
+  }
   function recFeed(phi, now) {
     if (!leanCounts(now)) phi = 0;
+    if (!sens.demo && Math.abs(phi) > leanLimit(sens.lastGps && (now - sens.lastGps) < 30000 ? sens.speedKmh : null)) phi = 0;
     if (phi < -2 && -phi > rec.maxL) rec.maxL = -phi;
     if (phi > 2 && phi > rec.maxR) rec.maxR = phi;
     var v = (sens.speedKmh != null && (now - sens.lastGps) < 5000) ? Math.round(sens.speedKmh) : null;
@@ -761,7 +775,7 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
 
   /* ---------- rutas: totales y lista ---------- */
   var ridesFilter = 'all', ridesQuery = '';
-  function reloadRides() { return DB.allRides().then(function (a) { rides = a.filter(function (r) { return !r.inProgress; }); renderTotals(); mineDirty = true; if (settings.layerRides) refreshMine(); return rides; }); }
+  function reloadRides() { return DB.allRides().then(function (a) { rides = a.filter(function (r) { return !r.inProgress; }); rides.forEach(function (r) { if (fixLean(r)) DB.putRide(r).catch(function () {}); }); renderTotals(); mineDirty = true; if (settings.layerRides) refreshMine(); return rides; }); }
   function renderTotals() {
     var km = rides.reduce(function (s, r) { return s + (r.dist || 0); }, 0);
     setHTML('#totKm', Math.round(km) + '<span class="unit">km</span>'); setText('#totRides', String(rides.filter(function (r) { return !r.trip; }).length));
@@ -858,10 +872,10 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
   function gFmt(v) { return (Math.round(v * 100) / 100).toFixed(2).replace('.', ','); }
   function gRows(r, row, u) {
     var lat = gOfLean(Math.max(Math.abs(r.maxL || 0), Math.abs(r.maxR || 0))), h = '';
-    if (lat >= 0.05) h += row('G en curva', gFmt(lat) + u('G'));
+    var top = Math.max(lat, r.gBrake || 0, r.gAccel || 0, r.gMax > 1 ? Math.sqrt(r.gMax * r.gMax - 1) : 0);
+    if (top >= 0.05) h += row('G máxima', gFmt(top) + u('G'));
     if (r.gBrake >= 0.05) h += row('G de frenada', gFmt(r.gBrake) + u('G'));
     if (r.gAccel >= 0.05) h += row('G de aceleración', gFmt(r.gAccel) + u('G'));
-    if (r.gMax >= 1.02) h += row('G máxima medida', gFmt(r.gMax) + u('G'));
     return h;
   }
   function openDetail(id, fromStop) {
