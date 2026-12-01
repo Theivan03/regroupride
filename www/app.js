@@ -3,7 +3,7 @@
    rutas · detalle y reproducción · estadísticas · garaje · ajustes · simulación. */
 (function () {
   'use strict';
-  var APP_VERSION = '0.63.2';
+  var APP_VERSION = '0.63.3';
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
   var clamp = function (x, lo, hi) { return Math.max(lo, Math.min(hi, x)); };
@@ -873,7 +873,7 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
   function gRows(r, row, u) {
     var lat = gOfLean(Math.max(Math.abs(r.maxL || 0), Math.abs(r.maxR || 0))), h = '';
     var top = Math.max(lat, r.gBrake || 0, r.gAccel || 0, r.gMax > 1 ? Math.sqrt(r.gMax * r.gMax - 1) : 0);
-    if (top >= 0.05) h += row('G máxima', gFmt(top) + u('G'));
+    if (top >= 0.05) h += row('Fuerza G', gFmt(top) + u('G'));
     if (r.gBrake >= 0.05) h += row('G de frenada', gFmt(r.gBrake) + u('G'));
     if (r.gAccel >= 0.05) h += row('G de aceleración', gFmt(r.gAccel) + u('G'));
     return h;

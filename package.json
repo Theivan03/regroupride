@@ -1,6 +1,6 @@
 {
   "name": "regroupride",
-  "version": "0.63.2",
+  "version": "0.63.3",
   "description": "ReGroupRide: rutas en grupo para moteros (Android + iOS con Capacitor)",
   "scripts": {
     "sync": "cap sync",

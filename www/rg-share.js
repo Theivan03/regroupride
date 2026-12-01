@@ -14,7 +14,7 @@
     { k: 'avg', es: 'Velocidad media', en: 'Average speed', on: false },
     { k: 'vmax', es: 'Velocidad máxima', en: 'Top speed', on: false },
     { k: 'lean', es: 'Inclinación máxima', en: 'Max lean', on: false },
-    { k: 'g', es: 'G máxima', en: 'Max G', on: false }
+    { k: 'g', es: 'Fuerza G', en: 'G-force', on: false }
   ];
   function prefs() { try { return JSON.parse(localStorage.getItem('rg.share') || 'null') || {}; } catch (e) { return {}; } }
   function save(p) { try { localStorage.setItem('rg.share', JSON.stringify(p)); } catch (e) {} }
