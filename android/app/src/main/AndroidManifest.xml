@@ -73,6 +73,14 @@
     <!-- Ubicación: para seguir y grabar la ruta. En segundo plano solo mientras hay una ruta en marcha (servicio con aviso). -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Grupo sin cobertura (opcional, lo activa el usuario): los móviles del grupo se pasan la posición por Bluetooth.
+         En Android 12 o más se pide «Dispositivos cercanos»; en los anteriores basta el Bluetooth clásico y la ubicación. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <!-- Sensores de movimiento: no requieren permiso en Android, pero la app los necesita. -->
     <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="true" />
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="true" />

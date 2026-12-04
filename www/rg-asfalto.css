@@ -807,3 +807,10 @@ body.rg-tourwait::after{content:"";position:fixed;inset:0;z-index:2900}
 .stop-marker{width:28px;height:28px;border-radius:50%;background:var(--tinta);color:var(--accion);border:2px solid #fff;display:grid;place-items:center;box-shadow:var(--sombra-mapa)}
 .stop-marker svg{width:14px;height:14px}
 #detailStops{margin-top:12px}
+
+/* Grupo sin cobertura: aviso pequeño y fijo sobre los botones de la ruta (sin sonido; se queda hasta que se arregla) */
+.as-mesh-pill{appearance:none;border:0;margin:0 16px 8px;padding:8px 12px;border-radius:12px;background:var(--aviso);color:#15140F;box-shadow:var(--sombra-mapa);display:flex;align-items:center;gap:10px;text-align:left;pointer-events:auto;width:calc(100% - 32px)}
+.as-mesh-pill svg{width:20px;height:20px;flex:none}
+.as-mesh-pill span{display:flex;flex-direction:column;gap:1px;min-width:0}
+.as-mesh-pill b{font:700 15px/1.15 var(--font-texto)}
+.as-mesh-pill small{font:600 12px/1.25 var(--font-texto);opacity:.8}

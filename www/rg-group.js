@@ -39,6 +39,7 @@
       }
       G.skew = d.now ? d.now - Date.now() : 0;
       G.rows = d.positions || [];
+      if (window.RGMesh) { RGMesh.net(); RGMesh.overlay(); }   // sin cobertura: lo que llega por Bluetooth y el servidor aún no sabe
       G.admin = d.admin != null ? !!d.admin : !!G.s.owner; G.groups = d.groups || null; G.groupsAt = d.groups_at || 0;
       var riding = {}; G.rows.forEach(function (x) { riding[x.user_id] = x.lat != null; });
       // quien ha avisado y ya no manda posición (ha parado) sigue en el mapa, donde avisó
@@ -53,6 +54,7 @@
   // Con la ruta en marcha: cada posición que llega del GPS, como mucho una llamada cada 15 s (también con la pantalla apagada).
   function onFix(fix, nav) {
     if (!G.s || !A.isRec() || A.isDemo()) return;
+    if (window.RGMesh) RGMesh.fix();
     retryAlert();
     sendPace();
     if (Date.now() - G.lastSync < pace()) return;
@@ -151,6 +153,7 @@
     var ab = $('#btnAlert'); if (ab) { ab.hidden = !G.s; ab.classList.toggle('on', !!(G.s && G.s.myAlert)); var abt = ab.querySelector('span'); if (abt) abt.textContent = (G.s && G.s.myAlert) ? 'Aviso enviado' : 'Avisar'; }
     if (!G.s && G.alarm) dismiss(false);
     badge(); banner();
+    if (window.RGMesh) RGMesh.sync();
   }
 
   /* ---------- avisos: SOS, avería, gasolina ---------- */
@@ -202,7 +205,8 @@
     if (!G.s || !sb || !me()) return;
     kind = KIND[kind] ? kind : null;
     var fix = A.lastFix();
-    G.s.myAlert = kind; G.s.mySeen = false; G.s.alertPending = true; G.lastTry = Date.now(); save(); sync();
+    G.s.myAlert = kind; G.s.mySeen = false; G.s.alertPending = true; G.lastTry = Date.now(); if (!again) G.s.myAlertAt = Date.now() + G.skew; save(); sync();
+    if (window.RGMesh) RGMesh.kick();   // sin cobertura, el aviso sale ya por Bluetooth a los que estén cerca
     sb.rpc('ride_alert', { p_id: G.s.id, p_kind: kind, p_lat: fix ? fix.lat : null, p_lon: fix ? fix.lon : null }).then(function (r) {
       if (r && !r.error) ring('alert');
       if (!G.s) return;
@@ -210,7 +214,7 @@
       G.s.alertPending = false; save();
       if (kind) { A.toast('Aviso enviado: ' + KIND[kind].t + '.', 'ok'); speak('Aviso de ' + KIND[kind].t.toLowerCase() + ' enviado.'); } else A.toast('Aviso cancelado.', 'ok');
       G.busy = false; call();
-    }, function () { if (!again) { A.toast('Sin cobertura: el aviso se enviará en cuanto haya señal.', 'warn'); speak('Sin cobertura. El aviso se enviará en cuanto haya señal.'); } });
+    }, function () { if (!again) { var bt = window.RGMesh && RGMesh.linked(); A.toast(bt ? 'Sin cobertura: el aviso ha salido por Bluetooth a quien tienes cerca.' : 'Sin cobertura: el aviso se enviará en cuanto haya señal.', 'warn'); speak(bt ? 'Sin cobertura. El aviso ha salido por Bluetooth.' : 'Sin cobertura. El aviso se enviará en cuanto haya señal.'); } });
   }
   /* ---------- parada inesperada: si alguien del grupo se queda parado y no contesta, se avisa a los administradores ----------
      Se mira en el móvil de quien se para. No cuenta si va entre los primeros (pueden estar esperando al resto) ni si se ha
@@ -317,6 +321,7 @@
     try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
     if (!a || !how || !G.s) return;
     G.s.done = G.s.done || {}; G.s.done[a.key] = how === 'seen' ? 2 : 1; save();
+    if (how === 'seen' && window.RGMesh) RGMesh.ack(a.user);
     if (how === 'seen' && sb) sb.rpc('ride_alert_seen', { p_id: G.s.id, p_user: a.user }).then(function () { ring('seen'); }, noop);
   }
   function openAlert() {
@@ -575,6 +580,6 @@
   var first = true;   // la primera llamada llega antes de saber si hay sesión guardada
   Cl.onChange(function (u) { if (u) setTimeout(function () { checkCalls(false); }, 2500); if (first) { first = false; return; } if (!u && G.s) { G.s = null; G.rows = []; G.rank = null; save(); draw(); } sync(); if (u && G.s) call(); });
   document.addEventListener('visibilitychange', tick);
-  window.RGGroup = { myStop: myStop, isAdmin: function () { return amAdmin(); }, join: join, scan: scan, create: create, qr: qrSvg, share: share, leave: function () { if (!G.s) return; var id = G.s.id; leaveLocal(); sb.rpc('ride_leave', { p_id: id }).then(function () {}, function () {}); }, count: function () { return G.s ? (G.rank ? G.rank.total + G.rank.waiting : 1) : 0; }, canScan: function () { return !!P.CapacitorBarcodeScanner; }, onFix: onFix, sync: sync, redraw: redraw, open: open, openAlert: openAlert, enter: enter, checkCalls: checkCalls, askStop: askStop, state: G };
+  window.RGGroup = { myStop: myStop, isAdmin: function () { return amAdmin(); }, join: join, scan: scan, create: create, qr: qrSvg, share: share, leave: function () { if (!G.s) return; var id = G.s.id; leaveLocal(); sb.rpc('ride_leave', { p_id: id }).then(function () {}, function () {}); }, count: function () { return G.s ? (G.rank ? G.rank.total + G.rank.waiting : 1) : 0; }, canScan: function () { return !!P.CapacitorBarcodeScanner; }, onFix: onFix, sync: sync, redraw: redraw, refresh: function () { if (!G.s) return; G.rank = L.rankGroup(G.rows, me(), Date.now() + G.skew); draw(); badge(); if (G.sheetOpen) renderSheet(); alerts(); }, open: open, openAlert: openAlert, enter: enter, checkCalls: checkCalls, askStop: askStop, state: G };
   sync();
 })();

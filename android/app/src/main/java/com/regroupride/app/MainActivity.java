@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MotionPlugin.class); // sensores nativos a alta frecuencia
         registerPlugin(MediaPlugin.class); // música en el mapa: anterior / pausa / siguiente
         registerPlugin(RideAlertsPlugin.class); // avisos del grupo: botones en la pantalla de bloqueo y alarma
+        registerPlugin(RideMeshPlugin.class); // grupo sin cobertura: posiciones y avisos por Bluetooth
         super.onCreate(savedInstanceState);
     }
 }
