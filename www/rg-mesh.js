@@ -180,7 +180,7 @@
   function paintEntry() {
     var b = $('#btnMesh'); if (!b) return;
     b.hidden = !RM; if (!RM) return;
-    b.textContent = M.on ? 'Grupo sin cobertura: activado' : 'Ver al grupo sin cobertura';
+    b.textContent = M.on ? 'Sin cobertura: activado' : 'Grupo sin cobertura';
   }
   function setOn(v) { M.on = !!v; try { localStorage.setItem('rg.mesh', M.on ? '1' : '0'); } catch (e) {} sync(); }
   function open() {
@@ -190,7 +190,7 @@
       '<label class="as-row as-switch-row"><span><b>Activar en mis rutas en grupo</b><small>Solo funciona con la ruta en marcha; el resto del tiempo no usa el Bluetooth</small></span><span class="switch"><input type="checkbox" id="msOn"' + (M.on ? ' checked' : '') + '><span></span></span></label>' +
       '<p class="muted rg-small" style="text-align:left;margin:8px 0 0">Al activarlo, Android te pedirá permiso para «Dispositivos cercanos» y, si lo tienes apagado, encender el Bluetooth. Se usa solo para esto. Si no vas a usarlo, déjalo apagado: la app funciona igual sin él.</p>' +
       '<div class="as-rows" style="margin-top:12px">' +
-        '<div class="as-row"><span><b>Alcance</b><small>Entre 30 y 100 m de una moto a la siguiente, según dónde lleves el móvil. Cada móvil reenvía a los demás, así que el grupo se ve entero mientras no haya un hueco mayor.</small></span></div>' +
+        '<div class="as-row"><span><b>Alcance</b><small>De una moto a la siguiente. Cada móvil reenvía a los demás, así que el grupo se ve entero mientras vayáis más o menos juntos. Llega más lejos con el móvil en el soporte que en el bolsillo.</small></span></div>' +
         '<div class="as-row"><span><b>Quién aparece</b><small>Solo quien también lo tenga activado. Función en pruebas: gasta algo más de batería.</small></span></div>' +
         '<div class="as-row"><span><b>Si te quedas fuera de alcance</b><small>Te sale un aviso pequeño en el mapa. Al organizador le sale quién ha dejado de verse.</small></span></div>' +
         '<div class="as-row" id="msInfo" hidden><span><b>Este móvil</b><small id="msInfoT"></small></span></div>' +

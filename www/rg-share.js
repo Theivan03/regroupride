@@ -163,7 +163,7 @@
         return '<label class="rg-check"><input type="checkbox" data-k="' + f.k + '"' + (on[f.k] ? ' checked' : '') + '><span><b>' + f.es + '</b></span></label>';
       }).join('') + '</div>' +
       '<p class="muted rg-small" style="text-align:left;margin:0">La velocidad y la inclinación vienen desmarcadas: enséñalas solo si quieres. La imagen se hace en tu teléfono.</p>' +
-      '<div class="as-fixed"><button class="btn big primary" id="shGo" type="button"><svg><use href="#i-share"/></svg>Compartir</button></div>', 'full');
+      '<div class="as-fixed' + (IG() ? ' sh-two' : '') + '">' + (IG() ? '<button class="btn big primary" id="shIg" type="button">Instagram</button>' : '') + '<button class="btn big' + (IG() ? '' : ' primary') + '" id="shGo" type="button"><svg><use href="#i-share"/></svg>' + (IG() ? 'Otra app' : 'Compartir') + '</button></div>', 'full');
     $('#shX', s).addEventListener('click', Cl.closeSheet);
     var data = null, seq = 0;
     var paint = function () {
@@ -177,7 +177,30 @@
       var name = 'regroupride-' + new Date(r.start).toISOString().slice(0, 10) + '.png';
       Cl.busy(ev.currentTarget, function () { return Promise.resolve(window.Platform && Platform.sharePng ? Platform.sharePng(name, data, title || 'ReGroupRide') : null).then(function () {}, function (e) { if (e && /abort|cancel/i.test(String(e.name || e.message || e))) return; A.toast('No se ha podido compartir la imagen.', 'warn'); }); });
     });
+    if ($('#shIg', s)) $('#shIg', s).addEventListener('click', function (ev) { if (!data) return; Cl.busy(ev.currentTarget, function () { return send(r, data, title, true); }); });
     paint();
   }
-  window.RGShare = { open: open, draw: draw };
+  function IG() { return !!(window.Platform && Platform.canInstagram && Platform.canInstagram()); }
+  function send(r, data, title, ig) {
+    var name = 'regroupride-' + new Date(r.start).toISOString().slice(0, 10) + '.png';
+    return Promise.resolve(ig && IG() ? Platform.shareInstagram(name, data, title || 'ReGroupRide') : (window.Platform && Platform.sharePng ? Platform.sharePng(name, data, title || 'ReGroupRide') : null))
+      .then(function () {}, function (e) { if (e && /abort|cancel/i.test(String(e.name || e.message || e))) return; A.toast('No se ha podido compartir la imagen.', 'warn'); });
+  }
+  /* Al terminar una ruta: tarjeta con la imagen ya hecha (formato historia, con las cifras que tengas elegidas) y un botón
+     que la manda directa a Instagram. «Cambiar» abre la pantalla de siempre para elegir cifras o formato. */
+  function offer(el, r, pts, title) {
+    if (!el) return; el.hidden = true; el.innerHTML = '';
+    if (!r || r.trip || !pts || pts.length < 2) return;
+    var p = prefs(), on = {}; FIELDS.forEach(function (f) { on[f.k] = p[f.k] != null ? !!p[f.k] : f.on; });
+    var id = r.id; el.dataset.ride = String(id);
+    draw(r, pts, on, true, title).then(function (url) {
+      if (el.dataset.ride !== String(id)) return;
+      el.innerHTML = '<img alt="" src="' + url + '"><div class="t"><b>Comparte tu ruta</b><div class="acts"><button class="btn small primary" id="soGo" type="button">' + (IG() ? 'Instagram' : 'Compartir') + '</button><button class="btn small" id="soMore" type="button">Cambiar</button></div></div>';
+      el.hidden = false;
+      $('#soGo', el).addEventListener('click', function (ev) { Cl.busy(ev.currentTarget, function () { return send(r, url, title, true); }); });
+      $('#soMore', el).addEventListener('click', function () { open(r, pts, title); });
+      $('img', el).addEventListener('click', function () { open(r, pts, title); });
+    }, function () {});
+  }
+  window.RGShare = { open: open, draw: draw, offer: offer };
 })();

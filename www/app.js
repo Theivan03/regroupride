@@ -3,7 +3,7 @@
    rutas · detalle y reproducción · estadísticas · garaje · ajustes · simulación. */
 (function () {
   'use strict';
-  var APP_VERSION = '0.64.0';
+  var APP_VERSION = '0.64.1';
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
   var clamp = function (x, lo, hi) { return Math.max(lo, Math.min(hi, x)); };
@@ -801,7 +801,7 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
       if (q && (rideTitle(r) + ' ' + fmtDateLong(r.start) + ' ' + (r.note || '')).toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
-    if (!shown.length) { list.innerHTML = '<div class="empty">' + (rides.length ? (ridesFilter === 'trips' ? '<b>Nada medido todavía</b>En el mapa, «Solo medir tiempo y km, sin guardar».' : '<b>Ninguna coincide</b>Prueba con otro filtro o con otro nombre.') : '<b>Aún no has grabado rutas</b>Ve al mapa, pulsa «Iniciar ruta» y a rodar.') + '</div>'; return; }
+    if (!shown.length) { list.innerHTML = '<div class="empty">' + (rides.length ? (ridesFilter === 'trips' ? '<b>Nada medido todavía</b>En el mapa, «Solo medir, sin guardar».' : '<b>Ninguna coincide</b>Prueba con otro filtro o con otro nombre.') : '<b>Aún no has grabado rutas</b>Ve al mapa, pulsa «Iniciar ruta» y a rodar.') + '</div>'; return; }
     var lastMonth = null;
     shown.forEach(function (r) {
       var d = new Date(r.start), mk = d.getFullYear() + '-' + d.getMonth();
@@ -881,6 +881,7 @@ function renderWx() { var e = $('#chipWx'); if (!wx.data) { e.hidden = true; ret
   function openDetail(id, fromStop) {
     var r = rides.filter(function (x) { return x.id === id; })[0]; if (!r) return;
     $('#detailPark').hidden = !fromStop;
+    var dsh = $('#detailShare'); if (dsh) { dsh.hidden = true; dsh.innerHTML = ''; dsh.dataset.ride = ''; if (fromStop && window.RGShare && RGShare.offer) DB.getTrack(id).then(function (pts) { if (detailId === id) RGShare.offer(dsh, r, pts || [], rideTitle(r)); }, function () {}); }
     detailId = id; detailRide = r; stopReplay();
     detailHead(r);
     var row = function (l, v, cls) { return '<div class="' + (cls || '') + '"><span>' + l + '</span><b class="cifra">' + v + '</b></div>'; }, u = function (t) { return '<small>' + t + '</small>'; };

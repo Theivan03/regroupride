@@ -52,6 +52,11 @@
         </provider>
     </application>
 
+    <!-- Para abrir Instagram directamente al compartir una ruta. -->
+    <queries>
+        <package android:name="com.instagram.android" />
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />

@@ -814,3 +814,26 @@ body.rg-tourwait::after{content:"";position:fixed;inset:0;z-index:2900}
 .as-mesh-pill span{display:flex;flex-direction:column;gap:1px;min-width:0}
 .as-mesh-pill b{font:700 15px/1.15 var(--font-texto)}
 .as-mesh-pill small{font:600 12px/1.25 var(--font-texto);opacity:.8}
+
+/* Panel de inicio compacto: ocupaba casi media pantalla. Todo en una línea por fila y botones más bajos. */
+.map-bottom>#idleCard{padding:8px 14px 4px!important;gap:6px!important}
+#idleCard .as-hoy{min-height:40px;padding:4px 10px 4px 4px;gap:10px;border-radius:10px}
+#idleCard .as-hoy .as-date{width:44px;min-height:32px;flex-direction:row;gap:4px;padding:0 4px;border-radius:8px}
+#idleCard .as-hoy .as-date b{font-size:17px}#idleCard .as-hoy .as-date small{font-size:9px;margin-top:0}
+#idleCard .as-hoy-t{flex-direction:row;align-items:baseline;gap:8px}
+#idleCard .as-hoy-t b{font-size:14px;flex:0 1 auto}#idleCard .as-hoy-t small{font-size:12px;flex:1 1 0;min-width:0}
+#idleCard .as-boxes{gap:8px}
+#idleCard .as-boxes button{min-height:38px;padding:4px 10px;flex-direction:row;align-items:center;justify-content:flex-start;gap:6px;border-radius:10px}
+#idleCard .as-boxes small{font-size:11px;flex:none}#idleCard .as-boxes b{font-size:13px;min-width:0}
+#idleCard #btnRide{min-height:48px!important;font-size:18px!important;border-radius:14px}
+#idleCard .as-links{display:flex;justify-content:center;gap:18px}
+#idleCard .as-links .as-link{width:auto;padding:2px 0;min-height:30px;font-size:11px;letter-spacing:.04em}
+/* Al terminar una ruta: compartirla de un toque */
+.as-shareask{margin:0 16px 10px;padding:8px;border-radius:14px;background:var(--tinta);color:var(--sobre-tinta);display:flex;align-items:center;gap:12px}
+.as-shareask[hidden]{display:none}
+.as-shareask img{width:54px;height:96px;border-radius:8px;object-fit:cover;flex:none;background:#0F0F12}
+.as-shareask .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.as-shareask .t b{font:700 18px/1.1 var(--font-titulo);letter-spacing:.03em;text-transform:uppercase}
+.as-shareask .acts{display:flex;gap:8px;flex-wrap:wrap}
+.as-shareask .btn{min-height:40px}
+.sh-two{display:flex;gap:10px}.sh-two .btn{flex:1;min-width:0}

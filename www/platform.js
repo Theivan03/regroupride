@@ -125,6 +125,15 @@ var Platform = (function () {
   }
 
   /* --- compartir / guardar una imagen PNG (data URL) --- */
+  // Directo a Instagram (solo en la app de Android): se abre Instagram con la imagen puesta para elegir historia, publicación o mensaje.
+  // Si no está instalado o falla, sale el menú de compartir de siempre.
+  function shareInstagram(name, dataUrl, title) {
+    if (!(P.RgMedia && P.RgMedia.instagram && has('Filesystem'))) return sharePng(name, dataUrl, title);
+    return P.Filesystem.writeFile({ path: name, data: dataUrl.split(',')[1], directory: 'CACHE' }).then(function (r) {
+      return P.RgMedia.instagram({ uri: r.uri }).then(function (x) { if (x && x.ok) return x; return P.Share.share({ title: title, dialogTitle: title, files: [r.uri] }); },
+        function () { return P.Share.share({ title: title, dialogTitle: title, files: [r.uri] }); });
+    });
+  }
   function sharePng(name, dataUrl, title) {
     if (has('Filesystem') && has('Share')) {
       var b64 = dataUrl.split(',')[1];
@@ -172,5 +181,5 @@ var Platform = (function () {
     canShare: canShare, shareCsv: shareCsv, downloadCsv: downloadCsv, onBack: onBack, ready: ready,
     quickPosition: quickPosition, hasNativeMotion: hasNativeMotion, startNativeMotion: startNativeMotion,
     hasBackgroundGps: hasBackgroundGps, watchPositionBackground: watchPositionBackground, openLocationSettings: openLocationSettings,
-    canSpeak: canSpeak, speak: speak, sharePng: sharePng, openExternal: openExternal };
+    canSpeak: canSpeak, speak: speak, sharePng: sharePng, shareInstagram: shareInstagram, canInstagram: function () { return !!(P.RgMedia && P.RgMedia.instagram && has('Filesystem')); }, openExternal: openExternal };
 })();
