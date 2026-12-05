@@ -8,7 +8,11 @@
   'use strict';
   var A = window.RGApp, Cl = window.RGCloud, L = window.RGLib;
   if (!A || !Cl || !L) return;
-  var sb = Cl.sb, esc = Cl.esc, $ = function (s, r) { return (r || document).querySelector(s); };
+  /* Grupo sin internet («local»): no existe en el servidor. Se monta con un código que cada uno escribe en su móvil (o con una
+     salida de la comunidad que ya tenían cargada) y las posiciones y los avisos van solo por Bluetooth (rg-mesh.js).
+     Para que el resto de esta hoja no cambie, las llamadas al servidor de un grupo local se contestan aquí con un «no». */
+  var sb0 = Cl.sb, sb = sb0 ? { rpc: function (n, a) { return G.s && G.s.local && a && a.p_id === G.s.id ? Promise.resolve({ data: null, error: { message: 'local', local: true } }) : sb0.rpc(n, a); } } : null;
+  var esc = Cl.esc, $ = function (s, r) { return (r || document).querySelector(s); };
   var C = window.Capacitor, native = !!(C && C.isNativePlatform && C.isNativePlatform()), P = native ? (C.Plugins || {}) : {};
   var EVERY = 15000, FAST = 5000;   // posiciones cada 15 s; el organizador, quien espera la salida y quien espera respuesta a un aviso, cada 5 s
   var RA = native && P.RideAlerts ? P.RideAlerts : null, noop = function () {};
@@ -22,8 +26,49 @@
   function km(m) { return (Math.abs(m) / 1000).toFixed(1).replace('.', ',') + ' km'; }
 
   /* ---------- sincronizar ---------- */
+  function netDown(e) { return navigator.onLine === false || /fetch|network|load failed|conexi[oó]n|timeout/i.test(String((e && (e.message || e.name)) || e || '')); }
+  function localCall() {
+    G.lastSync = Date.now(); G.admin = !!G.s.owner;
+    if (window.RGMesh) RGMesh.overlay();
+    G.rank = L.rankGroup(G.rows, me(), Date.now() + G.skew);
+    draw(); badge(); if (G.sheetOpen) renderSheet(); alerts(); upgrade();
+    return Promise.resolve();
+  }
+  // Vuelve internet: si el grupo existe de verdad en el servidor (yo solo había escrito su código sin cobertura), me uno a él sin cortar nada.
+  function upgrade() {
+    if (!G.s || !G.s.local || !sb0 || navigator.onLine === false || Date.now() - (G.upAt || 0) < 60000) return;
+    G.upAt = Date.now(); var s0 = G.s;
+    var job = s0.eventId ? sb0.rpc('ride_calls').then(function (r) { var c = !r.error && (r.data || []).filter(function (x) { return x.event_id === s0.eventId; })[0]; return c ? sb0.rpc('ride_join_event', { p_id: c.id }) : null; })
+      : (s0.owner ? Promise.resolve(null) : sb0.rpc('ride_join', { p_code: s0.code }));
+    job.then(function (r) {
+      if (!r || r.error || !r.data || !r.data.id || G.s !== s0) return;
+      var d = r.data; G.s = Object.assign({}, s0, { id: d.id, code: d.code || s0.code, name: d.name || s0.name, owner: !!d.owner, eventId: d.event_id || s0.eventId, local: false }); G.busy = false; G.lastSync = 0; save(); sync(); call();
+    }, noop);
+  }
+  function localCode() { var abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = ''; for (var i = 0; i < 5; i++) s += abc[Math.floor(Math.random() * abc.length)]; return s; }
+  /* Entra en un grupo local. Hace falta el Bluetooth del grupo sin cobertura: si no está activado, se pide ahora. */
+  function enterLocal(o) {
+    if (!window.RGMesh || !RGMesh.available) return Promise.reject(new Error('Sin conexión con el servidor. El grupo sin internet solo funciona en la app de Android.'));
+    return RGMesh.ensure().then(function (ok) {
+      if (!ok) throw new Error('Sin internet, el grupo necesita el Bluetooth. Actívalo y vuelve a intentarlo.');
+      G.s = { id: 'local-' + (o.eventId ? 'e-' + o.eventId : o.code), code: o.code || '', name: o.name, owner: !!o.owner, eventId: o.eventId || null, free: true, local: true };
+      G.rows = []; G.rank = null; G.admin = !!o.owner; G.busy = false; save(); sync();
+      var rt = o.route, job = Promise.resolve();
+      if (rt && rt.coords && rt.coords.length > 1 && o.eventId) {      // la ruta de la salida, si el teléfono ya la tenía cargada
+        G.s.free = false; save();
+        job = A.usePlan({ id: parseInt(String(o.eventId).replace(/-/g, '').slice(0, 12), 16), name: rt.name || o.name, wps: rt.wps || [], pois: rt.pois || [], coords: rt.coords, dist: rt.dist || 0, dur: rt.dur || 0, routed: true, steps: rt.steps || [], created: Date.now(), groupId: G.s.id });
+      }
+      return job.then(function () {
+        localCall();
+        if (o.start) { toMap(); if (!A.isRec()) { var N = window.RGNav, go = function () { if (!A.isRec()) A.startRide(); }; if (!(N && N.preStart && N.preStart(go))) go(); } }
+        return true;
+      });
+    });
+  }
   function call(args) {
-    if (!G.s || !sb || !me() || G.busy) return Promise.resolve();
+    if (!G.s || !me()) return Promise.resolve();
+    if (G.s.local) return localCall();
+    if (!sb || G.busy) return Promise.resolve();
     G.busy = true; G.lastSync = Date.now();
     return sb.rpc('ride_sync', Object.assign({ p_id: G.s.id }, args || {})).then(function (r) {
       G.busy = false;
@@ -69,7 +114,7 @@
   }
   // Un administrador para la ruta: ¿para todos o solo para él? Devuelve true si se encarga (la pregunta está en pantalla).
   function askStop(done) {
-    if (!G.s || !amAdmin() || !sb) return false;
+    if (!G.s || !amAdmin() || !sb || G.s.local) return false;
     var others = (G.rows || []).filter(function (x) { return x.user_id !== me(); }).length;
     if (!others) {      // nadie más dentro: una salida de la comunidad se da por terminada, para poder iniciarla otra vez desde cero
       if (G.s.eventId) { var sid = G.s.id; sb.rpc('ride_end', { p_id: sid }).then(noop, noop); if (window.RGLive) RGLive.send('rg-r-' + sid, { kind: 'end' }); leaveLocal(); }
@@ -207,6 +252,7 @@
     var fix = A.lastFix();
     G.s.myAlert = kind; G.s.mySeen = false; G.s.alertPending = true; G.lastTry = Date.now(); if (!again) G.s.myAlertAt = Date.now() + G.skew; save(); sync();
     if (window.RGMesh) RGMesh.kick();   // sin cobertura, el aviso sale ya por Bluetooth a los que estén cerca
+    if (G.s.local) { G.s.alertPending = false; save(); if (kind) { A.toast('Aviso enviado por Bluetooth a quien tengas cerca: ' + KIND[kind].t + '.', 'warn'); speak('Aviso de ' + KIND[kind].t.toLowerCase() + ' enviado por Bluetooth.'); } else A.toast('Aviso cancelado.', 'ok'); return; }
     sb.rpc('ride_alert', { p_id: G.s.id, p_kind: kind, p_lat: fix ? fix.lat : null, p_lon: fix ? fix.lon : null }).then(function (r) {
       if (r && !r.error) ring('alert');
       if (!G.s) return;
@@ -261,7 +307,7 @@
       if (r.user_id === uid) { mine = r; return; }
       if (!r.alert || !KIND[r.alert]) return;
       var key = r.user_id + ':' + r.alert_at, st = G.s.done[key] || 0; live[key] = 1;
-      var toMe = modern ? (r.alert_to ? r.alert_to === uid : (amAdmin() || !!r.admin)) : !!(G.s.owner || r.owner);
+      var toMe = G.s.local ? true : modern ? (r.alert_to ? r.alert_to === uid : (amAdmin() || !!r.admin)) : !!(G.s.owner || r.owner);   // en un grupo sin internet avisa a todos los que lo oyen
       var late = !r.seen && now - r.alert_at > 60000;
       if (r.seen && r.seen_by && r.seen_by !== uid) {      // ya lo ha atendido otro
         if (G.alarm && G.alarm.key === key) { dismiss(false); A.toast(nameOf(r.seen_by) + ' se encarga del aviso de ' + r.name + '.', 'ok'); }
@@ -545,7 +591,7 @@
         var rw = row(x.user_id), adm = rw && rw.admin ? ' <span class="mstatus ok"><svg><use href="#i-check"/></svg>admin</span>' : '';
         return '<div class="club-person">' + avaOf(x, (al || x.stale || x.off ? ' bad' : (x.behind ? ' warn' : '')) + (rw && rw.admin ? ' rol-admin' : ' rol-comp')) + '<div><b>' + esc(x.name) + adm + ' ' + tag + '</b><span class="muted">' + gap + '</span></div></div>';
       }).join('') + (waiting.length ? '<p class="muted">Sin iniciar la ruta: ' + waiting.map(function (x) { return esc(x.name); }).join(', ') + '.</p>' : '') + '</div>' +
-      '<p class="muted rg-small" style="text-align:left">' + (amAdmin() ? 'Cuando pulses «Iniciar ruta», se les iniciará también a los demás que tengan la app abierta. ' : 'La ruta se te iniciará sola cuando la inicie un administrador: deja la app abierta en pantalla. ') + 'Tu posición solo se comparte con este grupo mientras tienes la ruta en marcha, y se borra al pararla.</p>' +
+      '<p class="muted rg-small" style="text-align:left">' + (G.s.local ? 'Grupo sin internet: cada uno inicia su ruta en su móvil y os veis por Bluetooth mientras vayáis cerca. Todos tienen que escribir este mismo código. ' : amAdmin() ? 'Cuando pulses «Iniciar ruta», se les iniciará también a los demás que tengan la app abierta. ' : 'La ruta se te iniciará sola cuando la inicie un administrador: deja la app abierta en pantalla. ') + 'Tu posición solo se comparte con este grupo mientras tienes la ruta en marcha, y se borra al pararla.</p>' +
       (amAdmin() ? '<button class="btn big primary" id="grGroups" type="button">Organizar por grupos</button>' : '') + (G.groups ? '<button class="btn" id="grSeeGroups" type="button">Ver los grupos de salida</button>' : '') +
       (amAdmin() ? '<button class="btn" id="grAdmins" type="button">Administradores de la ruta</button>' : '') +
       (G.s.owner ? '<button class="btn danger" id="grEnd" type="button">Terminar el grupo para todos</button>' : '') + '<button class="btn rg-skip" id="grLeave" type="button"><svg><use href="#i-exit"/></svg>Salir del grupo</button>');
@@ -554,16 +600,20 @@
     if ($('#grSeeGroups')) $('#grSeeGroups').addEventListener('click', function () { close(); showGroups(false); });
     if ($('#grAdmins')) $('#grAdmins').addEventListener('click', function () { G.sheetOpen = false; openAdmins(); });
     $('#grShare').addEventListener('click', function () { share('Únete al grupo de la ruta «' + G.s.name + '» en ReGroupRide: pulsa «Iniciar ruta», elige «En grupo» y escribe el código ' + G.s.code + '.'); });
-    $('#grLeave').addEventListener('click', function (ev) { arm(ev.currentTarget, '¿Seguro? Toca otra vez', function () { var id = G.s.id; leaveLocal(); close(); sb.rpc('ride_leave', { p_id: id }).then(function () { A.toast('Has salido del grupo.', 'ok'); }); }); });
-    if ($('#grEnd')) $('#grEnd').addEventListener('click', function (ev) { arm(ev.currentTarget, '¿Seguro? Se borran las posiciones de todos', function () { var id = G.s.id; sb.rpc('ride_end', { p_id: id }).then(function (r) { if (r.error) { fail(r.error); return; } if (window.RGLive) RGLive.send('rg-r-' + id, { kind: 'end' }); leaveLocal(); close(); A.toast('Grupo terminado.', 'ok'); }); }); });
+    $('#grLeave').addEventListener('click', function (ev) { arm(ev.currentTarget, '¿Seguro? Toca otra vez', function () { var id = G.s.id, loc = G.s.local; leaveLocal(); close(); if (loc) { A.toast('Has salido del grupo.', 'ok'); return; } sb.rpc('ride_leave', { p_id: id }).then(function () { A.toast('Has salido del grupo.', 'ok'); }); }); });
+    if ($('#grEnd')) $('#grEnd').addEventListener('click', function (ev) { arm(ev.currentTarget, '¿Seguro? Se borran las posiciones de todos', function () { var id = G.s.id; if (G.s.local) { leaveLocal(); close(); A.toast('Has salido del grupo.', 'ok'); return; } sb.rpc('ride_end', { p_id: id }).then(function (r) { if (r.error) { fail(r.error); return; } if (window.RGLive) RGLive.send('rg-r-' + id, { kind: 'end' }); leaveLocal(); close(); A.toast('Grupo terminado.', 'ok'); }); }); });
   }
   function arm(btn, label, run) { if (btn.dataset.armed) { run(); return; } btn.dataset.armed = '1'; var old = btn.innerHTML; btn.textContent = label; setTimeout(function () { delete btn.dataset.armed; btn.innerHTML = old; }, 3500); }
   function join(code, btn) {
     code = String(code || '').replace(/^regroupride:/i, '').trim(); if (code.length < 4) { A.toast('Escribe el código.', 'warn'); return Promise.resolve(false); }
-    return Cl.busy(btn, function () { return sb.rpc('ride_join', { p_code: code }).then(function (r) {
-      if (r.error) throw new Error(/no válido/i.test(r.error.message) ? 'Ese código no existe o el grupo ya ha terminado.' : r.error.message);
-      return enter(r.data).then(function () { return true; });
-    }); });
+    var offline = function () { return enterLocal({ code: code.toUpperCase(), name: 'Grupo ' + code.toUpperCase(), owner: false }).then(function () { A.toast('Sin internet: estás en el grupo ' + code.toUpperCase() + ' por Bluetooth. Verás a quien tengas cerca con el mismo código.', 'warn'); return true; }); };
+    return Cl.busy(btn, function () {
+      if (navigator.onLine === false) return offline();
+      return sb.rpc('ride_join', { p_code: code }).then(function (r) {
+        if (r.error) { if (netDown(r.error)) return offline(); throw new Error(/no válido/i.test(r.error.message) ? 'Ese código no existe o el grupo ya ha terminado.' : r.error.message); }
+        return enter(r.data).then(function () { return true; });
+      }, function (e) { if (netDown(e)) return offline(); throw e; });
+    });
   }
   function scan(btn) {
     if (!P.CapacitorBarcodeScanner) { A.toast('El lector de QR solo está en la app del móvil. Escribe el código.', 'warn'); return Promise.resolve(false); }
@@ -571,8 +621,10 @@
   }
   function create(btn) {
     var p = A.activePlan(), free = !p, nm = free ? 'Salida de ' + (Cl.profileName() || 'grupo') : p.name;
+    var offline = function () { var c = localCode(); return enterLocal({ code: c, name: nm, owner: true }).then(function () { A.toast('Sin internet: grupo ' + c + ' creado por Bluetooth. Dile el código a los demás para que lo escriban.', 'warn'); return true; }); };
+    if (navigator.onLine === false) return Cl.busy(btn, offline);
     return Cl.busy(btn, function () { return sb.rpc('ride_create', { p_name: nm, p_route: free ? null : { name: p.name, wps: p.wps, pois: p.pois || [], coords: p.coords, steps: p.steps || [], dist: p.dist, dur: p.dur } }).then(function (r) {
-      if (r.error) throw r.error; var d = r.data; G.s = { id: d.id, code: d.code, name: d.name, owner: true, free: !!free }; save(); sync(); call(); return true;
+      if (r.error) { if (netDown(r.error)) return offline(); throw r.error; } var d = r.data; G.s = { id: d.id, code: d.code, name: d.name, owner: true, free: !!free }; save(); sync(); call(); return true;
     }); });
   }
   function renderJoin() { G.sheetOpen = false; if (window.RGUI) RGUI.who(false, 'grupo'); }
@@ -580,6 +632,6 @@
   var first = true;   // la primera llamada llega antes de saber si hay sesión guardada
   Cl.onChange(function (u) { if (u) setTimeout(function () { checkCalls(false); }, 2500); if (first) { first = false; return; } if (!u && G.s) { G.s = null; G.rows = []; G.rank = null; save(); draw(); } sync(); if (u && G.s) call(); });
   document.addEventListener('visibilitychange', tick);
-  window.RGGroup = { myStop: myStop, isAdmin: function () { return amAdmin(); }, join: join, scan: scan, create: create, qr: qrSvg, share: share, leave: function () { if (!G.s) return; var id = G.s.id; leaveLocal(); sb.rpc('ride_leave', { p_id: id }).then(function () {}, function () {}); }, count: function () { return G.s ? (G.rank ? G.rank.total + G.rank.waiting : 1) : 0; }, canScan: function () { return !!P.CapacitorBarcodeScanner; }, onFix: onFix, sync: sync, redraw: redraw, refresh: function () { if (!G.s) return; G.rank = L.rankGroup(G.rows, me(), Date.now() + G.skew); draw(); badge(); if (G.sheetOpen) renderSheet(); alerts(); }, open: open, openAlert: openAlert, enter: enter, checkCalls: checkCalls, askStop: askStop, state: G };
+  window.RGGroup = { myStop: myStop, isAdmin: function () { return amAdmin(); }, join: join, scan: scan, create: create, qr: qrSvg, share: share, leave: function () { if (!G.s) return; var id = G.s.id; leaveLocal(); sb.rpc('ride_leave', { p_id: id }).then(function () {}, function () {}); }, count: function () { return G.s ? (G.rank ? G.rank.total + G.rank.waiting : 1) : 0; }, canScan: function () { return !!P.CapacitorBarcodeScanner; }, onFix: onFix, sync: sync, redraw: redraw, enterLocal: enterLocal, netDown: netDown, refresh: function () { if (!G.s) return; G.rank = L.rankGroup(G.rows, me(), Date.now() + G.skew); draw(); badge(); if (G.sheetOpen) renderSheet(); alerts(); }, open: open, openAlert: openAlert, enter: enter, checkCalls: checkCalls, askStop: askStop, state: G };
   sync();
 })();

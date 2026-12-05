@@ -50,4 +50,14 @@ ok(row[0].T.rows[last] && now + 12 - row[0].T.rows[last].ts <= 6, 'seis motos en
 ok(Object.keys(row[3].T.rows).length === 6, 'todas ven a todas');
 var gap = sim([0, 60, 120, 400, 460], 70, 12);
 ok(!gap[0].T.rows[M.hex(M.slot(k, 'm4'))] && gap[3].T.rows[M.hex(M.slot(k, 'm4'))] && Object.keys(gap[0].T.rows).length === 3, 'con un hueco, cada tramo solo ve a los suyos');
+// fichas de nombre (grupos montados sin internet)
+var nm = M.unpack(k, M.packName(k, M.slot(k, 'ana'), 'Ana María'), now); ok(nm && nm.isName && nm.name === 'Ana María' && nm.id === M.hex(M.slot(k, 'ana')), 'nombre ida y vuelta');
+ok(M.unpack(k, M.packName(k, M.slot(k, 'ana'), 'Maximiliano Fernández'), now).name === 'Maximiliano F', 'un nombre largo se corta a 13 bytes');
+ok(M.unpack(k, M.packName(k, M.slot(k, 'ana'), 'José Peñañoñé'), now).name === 'José Peñañ', 'no corta una letra con tilde por la mitad');
+ok(M.unpack(k2, M.packName(k, M.slot(k, 'ana'), 'Ana'), now) === null, 'otra ruta no lee el nombre');
+ok(!M.unpack(k, M.pack(k, rec('ana', { ts: 0xFFFFFF })), 0xFFFFFF).isName, 'una posición nunca se confunde con un nombre');
+var T2 = new M.Table(); T2.merge(M.unpack(k, M.pack(k, rec('yo')), now)); T2.merge(M.unpack(k, M.pack(k, rec('ana')), now));
+ok(T2.name(M.unpack(k, M.packName(k, M.slot(k, 'ana'), 'Ana'), now)) === true && T2.name(M.unpack(k, M.packName(k, M.slot(k, 'ana'), 'Ana'), now)) === false, 'el nombre repetido no cuenta como nuevo');
+T2.name(M.unpack(k, M.packName(k, M.slot(k, 'yo'), 'Yo'), now)); T2.name(M.unpack(k, M.packName(k, M.slot(k, 'luis'), 'Luis'), now));
+var o2 = T2.out(me, now); ok(o2.length === 4 && o2[2].name === 'Yo' && o2[3].name === 'Ana', 'se emiten las posiciones y luego los nombres de quien sigue a la vista');
 console.log('rg-malla: ' + n + ' pruebas correctas');

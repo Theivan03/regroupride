@@ -685,8 +685,11 @@
   function startEvent(e, btn) {
     if (!window.RGGroup) return;
     armed(btn, '¿Empezamos? Toca otra vez', function () {
+      // Sin internet: el grupo se monta por Bluetooth con la clave de esta salida; cada apuntado entra desde su móvil.
+      var off = function () { return RGGroup.enterLocal({ eventId: e.id, name: e.title || 'Salida', owner: true, route: e.route, start: true }).then(function () { A.toast('Sin internet: ruta iniciada por Bluetooth. Los demás entran desde esta salida en su móvil, con «¿Ya ha empezado? Entrar en la ruta».', 'warn'); }); };
+      if (navigator.onLine === false) { Cl.busy(btn, off); return; }
       Cl.busy(btn, function () { return sb.rpc('event_start', { p_event: e.id }).then(function (r) {
-        if (r.error) throw r.error;
+        if (r.error) { if (RGGroup.netDown(r.error)) return off(); throw r.error; }
         ring(e.community_id, { kind: 'call', id: r.data && r.data.id, eid: e.id });
         return RGGroup.enter(r.data, { start: true }).then(function () { A.toast('Ruta iniciada. A los apuntados les sale el aviso para unirse.', 'ok'); });
       }); });
@@ -694,8 +697,10 @@
   }
   function enterEvent(e, btn) {
     if (!window.RGGroup) return;
+    var off = function () { return RGGroup.enterLocal({ eventId: e.id, name: e.title || 'Salida', owner: false, route: e.route, start: true }).then(function () { A.toast('Sin internet: entras en la ruta por Bluetooth. Verás a quien tengas cerca.', 'warn'); }); };
+    if (navigator.onLine === false) { Cl.busy(btn, off); return; }
     Cl.busy(btn, function () { return sb.rpc('ride_calls').then(function (r) {
-      if (r.error) throw r.error;
+      if (r.error) { if (RGGroup.netDown(r.error)) return off(); throw r.error; }
       var c = (r.data || []).filter(function (x) { return x.event_id === e.id; })[0];
       if (!c) { A.toast(RGGroup.state.s && RGGroup.state.s.eventId === e.id ? 'Ya estás dentro de esta ruta.' : 'Todavía no la ha iniciado ningún administrador.', 'warn'); return; }
       return sb.rpc('ride_join_event', { p_id: c.id }).then(function (q) { if (q.error) throw q.error; return RGGroup.enter(q.data, { start: true, late: true }); });

@@ -10,7 +10,10 @@
      5-7   hora, en segundos       (en claro: 24 bits; gana siempre la ficha más nueva de cada persona)
      8-20  cifrado: latitud (4), longitud (4), velocidad (1), banderas (1), antigüedad del aviso (2), «me encargo de» (1)
      21-23 comprobación            (quien no tiene la clave de la ruta no puede fabricar ni cambiar fichas)
-   La clave sale del identificador de la ruta, que solo tienen los del grupo: desde fuera no se lee dónde está nadie. */
+   La clave sale del código del grupo (o de la salida de la comunidad), que solo tienen los del grupo.
+
+   Ficha de nombre (mismos 24 bytes): en el sitio de la hora lleva FF FF FF y, cifrado, el nombre (13 bytes).
+   Sirve para los grupos montados sin internet, donde nadie ha podido bajarse la lista de quién va. */
 (function (root) {
   'use strict';
   var LEN = 24, KINDS = [null, 'sos', 'averia', 'gasolina', 'parada', 'pausa'];
@@ -47,14 +50,15 @@
   function unb64(s) { s = String(s || '').replace(/[^A-Za-z0-9+/]/g, ''); var n = Math.floor(s.length * 3 / 4), o = new Uint8Array(n), p = 0; for (var i = 0; i < s.length; i += 4) { var x = (B64.indexOf(s[i]) << 18) | (B64.indexOf(s[i + 1]) << 12) | ((B64.indexOf(s[i + 2]) & 63) << 6) | (B64.indexOf(s[i + 3]) & 63); if (p < n) o[p++] = (x >> 16) & 255; if (p < n) o[p++] = (x >> 8) & 255; if (p < n) o[p++] = x & 255; } return o; }
 
   /* Clave y marca de una ruta. */
-  function keys(rideId) { var K = sha(utf8('rg-malla-1|' + rideId)); return { K: K, tag: sha(cat(K, utf8('tag'))).subarray(0, 2) }; }
+  // La clave se estira con muchas vueltas: un código corto no se saca probando al vuelo.
+  function keys(secret) { var K = sha(utf8('rg-malla-2|' + secret)); for (var i = 0; i < 4000; i++) K = sha(K); return { K: K, tag: sha(cat(K, utf8('tag'))).subarray(0, 2) }; }
   function slot(k, userId) { return sha(cat(k.K, utf8('u|' + userId))).subarray(0, 3); }
   function stream(k, head) { return sha(cat(k.K, utf8('ks'), head)); }
   function mac(k, body) { return sha(cat(k.K, utf8('mac'), body)).subarray(0, 3); }
 
   /* rec: { slot: Uint8Array(3), ts (s), lat, lon, v (km/h o null), kind, alertAt (s), rec, net, admin, ack (byte o null) } */
   function pack(k, r) {
-    var o = new Uint8Array(LEN), t = Math.floor(r.ts) & 0xFFFFFF;
+    var o = new Uint8Array(LEN), t = Math.floor(r.ts) & 0xFFFFFF; if (t === 0xFFFFFF) t = 0xFFFFFE;   // FF FF FF es la marca de «ficha de nombre»
     o[0] = k.tag[0]; o[1] = k.tag[1]; o.set(r.slot, 2); o[5] = t >>> 16; o[6] = (t >>> 8) & 255; o[7] = t & 255;
     var la = Math.round(r.lat * 1e6), lo = Math.round(r.lon * 1e6), ki = Math.max(0, KINDS.indexOf(r.kind || null));
     var age = ki ? Math.max(0, Math.min(65535, Math.floor(r.ts - (r.alertAt || r.ts)))) : 0;
@@ -66,10 +70,25 @@
     o.set(mac(k, o.subarray(0, 21)), 21);
     return o;
   }
+  function packName(k, slot3, name) {
+    var o = new Uint8Array(LEN), nb = utf8(String(name || '').trim()), i;
+    if (nb.length > 13) { var cut = 13; while (cut > 0 && (nb[cut] & 0xC0) === 0x80) cut--; nb = nb.subarray(0, cut); }   // sin cortar una letra por la mitad
+    o[0] = k.tag[0]; o[1] = k.tag[1]; o.set(slot3, 2); o[5] = o[6] = o[7] = 0xFF;
+    var ks = stream(k, o.subarray(2, 8)); for (i = 0; i < 13; i++) o[8 + i] = (i < nb.length ? nb[i] : 0) ^ ks[i];
+    o.set(mac(k, o.subarray(0, 21)), 21);
+    return o;
+  }
+  function unpackName(k, b) {
+    var ks = stream(k, b.subarray(2, 8)), s = '', i, c;
+    for (i = 0; i < 13; i++) { c = b[8 + i] ^ ks[i]; if (!c) break; s += String.fromCharCode(c); }
+    try { s = decodeURIComponent(escape(s)); } catch (e) { s = ''; }
+    return { id: hex(b.subarray(2, 5)), name: s.replace(/[\u0000-\u001f<>]/g, '').trim(), isName: true, raw: b.slice(0) };
+  }
   // now en segundos (hora del grupo). Devuelve null si no es de esta ruta, está manipulada o es demasiado vieja/futura.
   function unpack(k, b, now) {
     if (!b || b.length !== LEN || b[0] !== k.tag[0] || b[1] !== k.tag[1]) return null;
     var m = mac(k, b.subarray(0, 21)); if (m[0] !== b[21] || m[1] !== b[22] || m[2] !== b[23]) return null;
+    if (b[5] === 255 && b[6] === 255 && b[7] === 255) return unpackName(k, b);
     var t24 = (b[5] << 16) | (b[6] << 8) | b[7], n0 = Math.floor(now), d = (t24 - n0) & 0xFFFFFF; if (d >= 0x800000) d -= 0x1000000;
     var ts = n0 + d;
     if (now - ts > MAX_AGE || ts - now > MAX_AHEAD) return null;
@@ -82,16 +101,19 @@
   }
 
   /* Tabla: la ficha más nueva de cada persona. merge() dice si la ficha es nueva (hay que repintar y reenviar). */
-  function Table() { this.rows = {}; }
+  function Table() { this.rows = {}; this.names = {}; }
+  Table.prototype.name = function (r) { var o = this.names[r.id]; if (o && o.name === r.name) return false; this.names[r.id] = r; return true; };
   Table.prototype.merge = function (r) { var o = this.rows[r.id]; if (o && o.ts >= r.ts) return false; this.rows[r.id] = r; return true; };
   Table.prototype.prune = function (now) { var t = this.rows; Object.keys(t).forEach(function (id) { if (now - t[id].ts > MAX_AGE) delete t[id]; }); };
   // Qué se emite: primero la mía y luego las demás, de más nueva a más vieja.
   Table.prototype.out = function (myId, now) {
     this.prune(now); var t = this.rows, mine = t[myId] ? [t[myId]] : [];
     var rest = Object.keys(t).filter(function (id) { return id !== myId; }).map(function (id) { return t[id]; }).sort(function (a, b) { return b.ts - a.ts; });
-    return mine.concat(rest);
+    // detrás, los nombres de quienes siguen a la vista (el mío primero)
+    var nm = this.names, ns = Object.keys(nm).filter(function (id) { return id === myId || t[id]; }).sort(function (a, b) { return (a === myId ? -1 : 0) - (b === myId ? -1 : 0); }).map(function (id) { return nm[id]; });
+    return mine.concat(rest, ns);
   };
 
-  var api = { LEN: LEN, KINDS: KINDS, MAX_AGE: MAX_AGE, sha: sha, utf8: utf8, hex: hex, b64: b64, unb64: unb64, keys: keys, slot: slot, pack: pack, unpack: unpack, Table: Table };
+  var api = { LEN: LEN, KINDS: KINDS, MAX_AGE: MAX_AGE, sha: sha, utf8: utf8, hex: hex, b64: b64, unb64: unb64, keys: keys, slot: slot, pack: pack, packName: packName, unpack: unpack, Table: Table };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RGMeshCore = api;
 })(typeof window !== 'undefined' ? window : this);

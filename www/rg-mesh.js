@@ -21,6 +21,9 @@
   function me() { var u = Cl.user(); return u ? u.id : null; }
   function nowMs() { var G = GR(); return Date.now() + (G ? G.skew || 0 : 0); }
   function riding() { var G = GR(); return !!(G && G.s && A.isRec() && !A.isDemo() && me()); }
+  // La clave de la malla: la salida de la comunidad si la hay, o el código del grupo. Así coinciden quien entró con internet y quien no.
+  function secret(s) { return s.eventId ? 'e:' + s.eventId : s.code ? 'c:' + String(s.code).toUpperCase() : 'r:' + s.id; }
+  function slot0(x) { return x.btSlot != null ? x.btSlot : MC.slot(M.k, x.user_id)[0]; }
   function ago(ms) { var s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? 'hace ' + s + ' s' : 'hace ' + Math.floor(s / 60) + ' min'; }
 
   /* ---------- arrancar y parar ---------- */
@@ -33,7 +36,8 @@
   }
   function start() {
     var G = GR(); if (!G || !G.s) return;
-    M.starting = true; M.ride = G.s.id; M.k = MC.keys(G.s.id); M.id = MC.hex(MC.slot(M.k, me())); M.T = new MC.Table(); M.roster = {}; M.rosterKey = ''; M.since = Date.now(); M.lastRx = 0; M.ack = null;
+    M.starting = true; M.ride = secret(G.s); M.k = MC.keys(M.ride); M.id = MC.hex(MC.slot(M.k, me())); M.T = new MC.Table();
+    var nm = MC.unpack(M.k, MC.packName(M.k, MC.slot(M.k, me()), (Cl.profileName && Cl.profileName()) || 'Motero'), 0); if (nm) M.T.name(nm); M.roster = {}; M.rosterKey = ''; M.since = Date.now(); M.lastRx = 0; M.ack = null;
     RM.status().then(function (st) {
       M.st = st;
       if (!riding() || !M.on) { M.starting = false; return; }
@@ -75,7 +79,7 @@
     list.forEach(function (x) {
       var r = MC.unpack(M.k, MC.unb64(x.d), now); if (!r || r.id === M.id) return;
       M.lastRx = Date.now(); if (x.far) M.far = true;
-      if (M.T.merge(r)) fresh = true;
+      if (r.isName ? M.T.name(r) : M.T.merge(r)) fresh = true;
     });
     if (!fresh) { pill(); return; }
     push(false);                         // lo nuevo se reenvía: así salta de moto en moto
@@ -85,17 +89,23 @@
   function roster(G) {
     var key = M.ride + ':' + G.rows.length; if (key === M.rosterKey) return;
     M.rosterKey = key; M.roster = {};
-    G.rows.forEach(function (x) { M.roster[MC.hex(MC.slot(M.k, x.user_id))] = x.user_id; });
+    G.rows.forEach(function (x) { if (x.btSlot == null) M.roster[MC.hex(MC.slot(M.k, x.user_id))] = x.user_id; });
   }
   /* Vuelca la malla sobre la lista del grupo. Solo pisa lo que es más nuevo que lo que trajo el servidor.
      Devuelve true si ha cambiado algo. La llama rg-group.js tras cada lectura y esta misma hoja al oír fichas. */
   function overlay() {
-    var G = GR(); if (!M.run || !M.T || !G || !G.s || G.s.id !== M.ride) return false;
+    var G = GR(); if (!M.run || !M.T || !G || !G.s || secret(G.s) !== M.ride) return false;
     roster(G);
     var by = {}, changed = false, uid = me(), t = M.T.rows;
     G.rows.forEach(function (x) { by[x.user_id] = x; });
     Object.keys(t).forEach(function (id) {
-      var r = t[id], who = M.roster[id], x = who && by[who]; if (!x || who === uid) return;
+      var r = t[id], who = M.roster[id], x = who && by[who]; if (id === M.id || who === uid) return;
+      if (!x) {
+        // No está en la lista que dio el servidor (o no hay lista: grupo montado sin internet). Se le pinta con el nombre que emite su móvil.
+        var nmr = M.T.names[id], bid = 'bt:' + id; x = by[bid];
+        if (!x) { x = { user_id: bid, name: (nmr && nmr.name) || 'Motero', lat: null, lon: null, at: 0, admin: r.admin, alert: null, alert_at: null, alert_to: null, seen: false, seen_by: null, btSlot: parseInt(id.slice(0, 2), 16), bt: true }; G.rows.push(x); by[bid] = x; changed = true; }
+        else if (nmr && nmr.name && x.name !== nmr.name) { x.name = nmr.name; changed = true; }
+      }
       var ms = r.ts * 1000;
       if (ms <= (x.at || 0) && !x.bt) return;                // el servidor sabe algo más nuevo de esta persona
       if (ms > (x.at || 0)) { x.lat = r.lat; x.lon = r.lon; x.at = ms; if (r.v != null) x.speed = r.v / 3.6; x.bt = true; changed = true; }
@@ -108,15 +118,15 @@
     Object.keys(t).forEach(function (id) {
       var r = t[id]; if (r.ack == null || !r.admin) return; var adminId = M.roster[id]; if (!adminId) return;
       G.rows.forEach(function (x) {
-        if (!x.alert || x.seen) return; var sl = MC.slot(M.k, x.user_id);
-        if (sl[0] !== r.ack) return;
+        if (!x.alert || x.seen) return;
+        if (slot0(x) !== r.ack) return;
         if (x.user_id === uid ? !!G.s.myAlert : !!x.btAlert) { x.seen = true; x.seen_by = adminId; changed = true; }
       });
       var mine = by[uid];                                   // mi propio aviso, si el servidor aún no lo conoce
       if (mine && G.s.myAlert && !mine.alert && MC.slot(M.k, uid)[0] === r.ack) { mine.alert = G.s.myAlert; mine.seen = true; mine.seen_by = adminId; changed = true; }
     });
     // si la persona a la que atendía ya no tiene aviso, dejo de decir «me encargo»
-    if (M.ack != null && !G.rows.some(function (x) { return x.alert && MC.slot(M.k, x.user_id)[0] === M.ack; })) M.ack = null;
+    if (M.ack != null && !G.rows.some(function (x) { return x.alert && slot0(x) === M.ack; })) M.ack = null;
     return changed;
   }
 
@@ -219,7 +229,15 @@
     net: function () { M.netAt = Date.now(); },
     fix: function () { own(false); },
     kick: function () { own(true); },
-    ack: function (userId) { M.ack = userId && M.k ? MC.slot(M.k, userId)[0] : null; own(true); },
+    ack: function (userId) { var G = GR(), x = userId && G ? G.rows.filter(function (q) { return q.user_id === userId; })[0] : null; M.ack = userId && M.k ? (x ? slot0(x) : MC.slot(M.k, userId)[0]) : null; own(true); },
+    // Para los grupos sin internet: deja el Bluetooth listo (permiso y encendido) y la opción activada. Devuelve si se puede usar.
+    ensure: function () {
+      if (!RM) return Promise.resolve(false);
+      return RM.request().then(function (st) {
+        M.st = st; if (!st.supported || !st.granted) return false;
+        return (st.enabled ? Promise.resolve(st) : RM.enable()).then(function (s2) { M.st = s2; if (!s2.enabled) return false; if (!M.on) setOn(true); return true; });
+      }, function () { return false; });
+    },
     linked: function () { return M.run && Date.now() - M.lastRx < 20000; },
     state: M
   };

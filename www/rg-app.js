@@ -587,6 +587,12 @@
   /* ================= cuenta y sugerencias (Supabase) ================= */
   var SB_URL = 'https://lpkeaxtzfbuqjkkusjit.supabase.co', SB_KEY = 'sb_publishable_lUo3IlFV8X0pVL5HUfbgNA_VLeizTOw';   // clave pública: la seguridad la ponen las reglas de la base de datos
   var sb = null, user = null, profile = null;
+  /* Sin internet la sesión no se puede renovar, pero sigue siendo la tuya: se toma la que quedó guardada en el teléfono.
+     Antes, al caducar (cada hora) sin cobertura, la app se quedaba tapada por la pantalla de «Entrar» en mitad de la ruta. */
+  var SKEY = 'sb-' + SB_URL.replace(/^https?:\/\//, '').split('.')[0] + '-auth-token';
+  function storedUser() { try { var j = JSON.parse(localStorage.getItem(SKEY) || 'null'); return j && j.refresh_token && j.user && j.user.id ? j.user : null; } catch (e) { return null; } }
+  function profCache(p) { try { if (p) localStorage.setItem('rg.prof', JSON.stringify(p)); else { var c = JSON.parse(localStorage.getItem('rg.prof') || 'null'); return c && user && c.id === user.id ? c : null; } } catch (e) {} return null; }
+  user = storedUser();
   try { if (window.supabase && window.supabase.createClient) sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } }); } catch (e) { sb = null; }
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function msg(e) {
@@ -751,10 +757,10 @@
   function refresh() {
     if (!sb) { renderAccount(); return Promise.resolve(); }
     return sb.auth.getSession().then(function (r) {
-      user = (r.data && r.data.session && r.data.session.user) || null; profile = null;
+      user = (r.data && r.data.session && r.data.session.user) || storedUser(); profile = null;
       if (!user) return;
-      return sb.from('profiles').select('*').eq('id', user.id).maybeSingle().then(function (p) { profile = p.data || null; var n = (profile && profile.name) || (user.user_metadata && user.user_metadata.name) || ''; if (n && A.setProfileName) A.setProfileName(n); }).then(loadPhone);
-    }).catch(function () {}).then(renderAccount).then(function () { if (user) setTimeout(sendStats, 4000); });
+      return sb.from('profiles').select('*').eq('id', user.id).maybeSingle().then(function (p) { profile = p.data || (p.error ? profCache() : null); if (p.data) profCache(p.data); var n = (profile && profile.name) || (user.user_metadata && user.user_metadata.name) || ''; if (n && A.setProfileName) A.setProfileName(n); }).then(loadPhone);
+    }).catch(function () { if (!user) user = storedUser(); if (user && !profile) profile = profCache(); }).then(renderAccount).then(function () { if (user) setTimeout(sendStats, 4000); });
   }
   function levelOptions(cur) { var o = ''; for (var i = 5; i >= 1; i--) o += '<option value="' + i + '"' + (i === cur ? ' selected' : '') + '>' + esc(L.LEVELS[i] + ' — ' + L.LEVEL_HINT[i]) + '</option>'; return o; }
   // Nivel de motero (para repartir grupos): se elige en el Perfil. El teléfono para las rutas (opcional) va aparte, en Ajustes.
@@ -1121,7 +1127,7 @@
     if (user) { try { localStorage.removeItem('rg.wall'); } catch (e) {} if ($('#rgAuthBox')) closeSheet(); }
     else if (sb && (MUST || !seen || wall) && !$('#rgAuthBox')) openAuth(true, (wall || seen) ? 'login' : 'signup');      // primera vez, o se acaba de cerrar sesión
   });
-  if (sb) sb.auth.onAuthStateChange(function (ev, session) { var had = !!user; user = (session && session.user) || null; if (had !== !!user) renderAccount(); if (MUST && had && !user && $('#rgSheet').hidden) openAuth(true, 'login'); });
+  if (sb) sb.auth.onAuthStateChange(function (ev, session) { var had = !!user; user = (session && session.user) || (ev === 'SIGNED_OUT' ? null : storedUser()); if (had !== !!user) renderAccount(); if (MUST && had && !user && $('#rgSheet').hidden) openAuth(true, 'login'); });
   sync();
   /* Registro de errores: lo que falla en un móvil llega al panel del creador con la versión, la pantalla y el modelo.
      Sin datos personales en el texto; un mismo error se manda una vez por sesión y como mucho 15 por sesión. */
